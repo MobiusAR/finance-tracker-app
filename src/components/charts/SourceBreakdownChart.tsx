@@ -1,65 +1,43 @@
 'use client';
 
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import { SourceBreakdown } from '@/lib/supabase/types';
 import { formatCurrency } from '@/lib/format';
-import { SOURCE_COLORS } from '@/lib/colors';
 
 interface SourceBreakdownChartProps {
   data: SourceBreakdown[];
   category: string;
+  color?: string;
 }
 
-const COLORS = SOURCE_COLORS;
-
-const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ payload: SourceBreakdown }> }) => {
-  if (active && payload && payload.length) {
-    const data = payload[0].payload;
-    return (
-      <div className="rounded-lg border bg-background p-3 shadow-md">
-        <p className="font-medium">{data.source}</p>
-        <p className="text-sm text-muted-foreground">{formatCurrency(data.value, 'SGD', 0)}</p>
-        <p className="text-xs text-muted-foreground">{data.assets.length} asset(s)</p>
-      </div>
-    );
-  }
-  return null;
-};
-
-export function SourceBreakdownChart({ data, category }: SourceBreakdownChartProps) {
+/** Where one category's money sits, by platform, as ranked bars. */
+export function SourceBreakdownChart({ data, category, color = 'var(--data-1)' }: SourceBreakdownChartProps) {
   if (data.length === 0) {
-    return (
-      <div className="flex h-[250px] items-center justify-center text-muted-foreground">
-        No source data for {category}
-      </div>
-    );
+    return <p className="text-sm text-muted-foreground">No sources recorded for {category}.</p>;
   }
-
+  const rows = [...data].sort((a, b) => b.value - a.value);
+  const total = rows.reduce((s, r) => s + r.value, 0);
+  const max = Math.max(...rows.map((r) => r.value), 1);
   return (
-    <div className="flex h-full flex-col">
-      <h4 className="mb-2 shrink-0 text-sm font-medium">{category} Breakdown</h4>
-      <div className="min-h-0 flex-1">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={data}
-              cx="50%"
-              cy="50%"
-              innerRadius={40}
-              outerRadius={70}
-              paddingAngle={2}
-              dataKey="value"
-              nameKey="source"
-            >
-              {data.map((_, index) => (
-                <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-              ))}
-            </Pie>
-            <Tooltip content={<CustomTooltip />} />
-            <Legend formatter={(value) => <span className="text-xs">{value}</span>} />
-          </PieChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
+    <ul className="space-y-3" aria-label={`${category} by source`}>
+      {rows.map((r) => (
+        <li key={r.source}>
+          <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[14px]">
+            <span className="min-w-0 truncate font-medium">
+              {r.source}
+              <span className="ml-2 text-[13px] font-normal text-muted-foreground">
+                {r.assets.length} {r.assets.length === 1 ? 'holding' : 'holdings'}
+              </span>
+            </span>
+            <span className="tabular shrink-0">
+              <span className="font-semibold">{formatCurrency(r.value, 'SGD', 0)}</span>
+              <span className="ml-2 text-[13px] text-muted-foreground">{total ? Math.round((r.value / total) * 100) : 0}%</span>
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-muted">
+            <div className="h-full rounded-full" style={{ width: `${Math.max((r.value / max) * 100, 1.5)}%`, background: color }} />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -1,63 +1,33 @@
 'use client';
 
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import { NetWorthBreakdown } from '@/lib/supabase/types';
-import { formatCurrency } from '@/lib/format';
+import { CompositionChart, type Slice } from './CompositionChart';
 
 interface NetWorthChartProps {
   data: NetWorthBreakdown[];
-  onCategoryClick?: (category: string) => void;
+  selected?: string | null;
+  onCategoryClick?: (category: string | null) => void;
 }
 
-const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ payload: NetWorthBreakdown }> }) => {
-  if (active && payload && payload.length) {
-    const data = payload[0].payload;
-    return (
-      <div className="rounded-lg border bg-background p-3 shadow-md">
-        <p className="font-medium">{data.category}</p>
-        <p className="text-sm text-muted-foreground">{formatCurrency(data.value, 'SGD', 0)}</p>
-      </div>
-    );
-  }
-  return null;
-};
+/** Shade repeated type colours so two categories of one type stay distinguishable. */
+export function toSlices(data: NetWorthBreakdown[]): Slice[] {
+  const seen: Record<string, number> = {};
+  return data.map((d) => {
+    const n = (seen[d.color] = (seen[d.color] ?? -1) + 1);
+    const color = n === 0 ? d.color : `color-mix(in oklab, ${d.color} ${Math.max(45, 100 - n * 22)}%, var(--background))`;
+    return { key: d.category, label: d.category, value: d.value, color };
+  });
+}
 
-export function NetWorthChart({ data, onCategoryClick }: NetWorthChartProps) {
-  // Filter out zero values and liabilities - assets only
-  const chartData = data.filter((item) => item.value > 0 && item.type !== 'liability');
-
-  if (chartData.length === 0) {
-    return (
-      <div className="flex h-[300px] items-center justify-center text-muted-foreground">
-        No asset data to display
-      </div>
-    );
-  }
-
+/** What you own (CPF included), by category. */
+export function NetWorthChart({ data, selected, onCategoryClick }: NetWorthChartProps) {
   return (
-    <ResponsiveContainer width="100%" height="100%">
-      <PieChart>
-        <Pie
-          data={chartData}
-          cx="50%"
-          cy="50%"
-          innerRadius={60}
-          outerRadius={100}
-          paddingAngle={2}
-          dataKey="value"
-          nameKey="category"
-          onClick={(entry) => onCategoryClick?.(entry.category)}
-          style={{ cursor: onCategoryClick ? 'pointer' : 'default' }}
-        >
-          {chartData.map((entry, index) => (
-            <Cell key={`cell-${index}`} fill={entry.color} />
-          ))}
-        </Pie>
-        <Tooltip content={<CustomTooltip />} />
-        <Legend
-          formatter={(value) => <span className="text-sm">{value}</span>}
-        />
-      </PieChart>
-    </ResponsiveContainer>
+    <CompositionChart
+      slices={toSlices(data.filter((d) => d.type !== 'liability'))}
+      totalLabel="Assets"
+      selected={selected}
+      onSelect={onCategoryClick}
+      emptyText="No assets yet. Add one on the Assets page."
+    />
   );
 }

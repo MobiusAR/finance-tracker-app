@@ -1,53 +1,83 @@
-// Centralized data-visualization colors so asset types and charts stay
-// consistent across pages and themes. Fixed hex values are safe for data
-// colors because they sit on top of both light and dark surfaces.
+// Data-visualisation colours, derived from the brand palette (terracotta,
+// sage, midnight indigo, dusty blue, gold, rose). Each one is a CSS variable
+// defined in globals.css with a light and a dark value, so charts follow the
+// theme. SVG fill/stroke accept var() directly, which is how Recharts uses them.
+
+export const DATA = {
+  terracotta: 'var(--data-1)',
+  sage: 'var(--data-2)',
+  indigo: 'var(--data-3)',
+  dusty: 'var(--data-4)',
+  gold: 'var(--data-5)',
+  rose: 'var(--data-6)',
+} as const;
+
+/** Ordered palette for series without a fixed meaning (sources, slices). */
+export const DATA_SERIES = [DATA.terracotta, DATA.sage, DATA.indigo, DATA.gold, DATA.dusty, DATA.rose];
 
 export const ASSET_TYPE_COLORS: Record<string, string> = {
-  investment: '#22c55e', // sage
-  cpf: '#8b5cf6', // violet
-  cash: '#3b82f6', // blue
-  property: '#f97316', // orange
-  liability: '#ef4444', // red
+  investment: DATA.sage,
+  cpf: DATA.indigo,
+  cash: DATA.gold,
+  property: DATA.terracotta,
+  liability: DATA.rose,
 };
 
-export const DEFAULT_COLOR = '#6b7280';
+export const ASSET_TYPE_LABELS: Record<string, string> = {
+  investment: 'Investments',
+  cpf: 'CPF',
+  cash: 'Cash',
+  property: 'Property',
+  liability: 'Debts',
+};
 
-// Shades of red for liability pie slices
+export const DEFAULT_COLOR = 'var(--muted-foreground)';
+
+/** Shades of the rose for debt slices, strongest first. */
 export const LIABILITY_COLORS = [
-  '#ef4444',
-  '#dc2626',
-  '#b91c1c',
-  '#991b1b',
-  '#7f1d1d',
+  'var(--data-6)',
+  'color-mix(in oklab, var(--data-6) 78%, var(--foreground))',
+  'color-mix(in oklab, var(--data-6) 60%, var(--background))',
+  'color-mix(in oklab, var(--data-6) 55%, var(--foreground))',
+  'color-mix(in oklab, var(--data-6) 40%, var(--background))',
 ];
 
-// Multi-category palette for source breakdowns
-export const SOURCE_COLORS = [
-  '#22c55e',
-  '#3b82f6',
-  '#f97316',
-  '#ec4899',
-  '#8b5cf6',
-  '#06b6d4',
-  '#eab308',
-];
+export const SOURCE_COLORS = DATA_SERIES;
 
-// Trend-line colors (net worth / assets / liabilities)
 export const TREND_COLORS = {
-  netWorth: '#8b5cf6',
-  assets: '#22c55e',
-  liabilities: '#ef4444',
+  netWorth: DATA.terracotta,
+  assets: DATA.sage,
+  liabilities: DATA.rose,
 };
 
-// Personal loan status colors (outstanding vs repaid)
 export const LOAN_STATUS_COLORS = {
-  active: '#2563eb', // blue-600
-  repaid: '#059669', // emerald-600
+  active: 'var(--terracotta-ink)',
+  repaid: 'var(--sage-ink)',
 };
 
-// Brand accent used for spending visualizations (stable across themes)
-export const TERRACOTTA = '#D98364';
+export const TERRACOTTA = DATA.terracotta;
+
+/** Chart chrome: axis text, gridlines. */
+export const CHART = {
+  axis: 'var(--data-axis)',
+  grid: 'var(--data-grid)',
+  font: 12,
+};
 
 export function assetTypeColor(type: string | undefined): string {
   return (type && ASSET_TYPE_COLORS[type]) || DEFAULT_COLOR;
+}
+
+/**
+ * Category colours are user data, and a very dark one (e.g. navy) vanishes on
+ * the dark theme. Swap those for a palette slot that has a light-on-dark shade.
+ */
+export function catColor(color?: string | null, fallback = 'var(--muted-foreground)'): string {
+  if (!color) return fallback;
+  const m = /^#?([0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return color;
+  const n = parseInt(m[1], 16);
+  const lin = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return L < 0.05 ? 'var(--data-3)' : color;
 }
