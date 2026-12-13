@@ -6,28 +6,26 @@ import { LayoutDebugHotspot } from './LayoutDebugToggle';
 interface HeaderProps {
   title: string;
   description?: string;
+  /** Buttons or controls on the right. */
+  actions?: React.ReactNode;
+  /** Small line above the title (e.g. the date). Defaults to today's date. */
+  eyebrow?: React.ReactNode;
 }
 
-export function Header({ title, description }: HeaderProps) {
+export function Header({ title, description, actions, eyebrow }: HeaderProps) {
   return (
-    <header className="mb-4 md:mb-8">
-      <div className="flex items-start justify-between gap-4 md:items-center">
+    <header className="mb-5 md:mb-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl md:text-3xl">
+          <p className="mb-1 text-[13px] font-medium tracking-wide text-muted-foreground">
+            <LayoutDebugHotspot>{eyebrow ?? format(new Date(), 'EEEE, d MMMM')}</LayoutDebugHotspot>
+          </p>
+          <h1 className="text-[28px] leading-tight font-semibold tracking-tight md:text-[34px]">
             <LayoutDebugHotspot>{title}</LayoutDebugHotspot>
           </h1>
-          {description && (
-            <p className="text-xs text-muted-foreground sm:text-sm md:mt-1">{description}</p>
-          )}
+          {description && <p className="mt-1 text-[14px] text-muted-foreground md:text-[15px]">{description}</p>}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <div className="text-right text-[11px] text-muted-foreground md:text-sm">
-            <LayoutDebugHotspot>
-              <span className="md:hidden">{format(new Date(), 'MMM d')}</span>
-              <span className="hidden md:inline">{format(new Date(), 'EEEE, MMMM d, yyyy')}</span>
-            </LayoutDebugHotspot>
-          </div>
-        </div>
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
     </header>
   );

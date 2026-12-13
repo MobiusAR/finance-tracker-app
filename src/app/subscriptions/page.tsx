@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorState, ListSkeleton } from '@/components/ui/states';
 import { useState } from 'react';
 import { Header } from '@/components/layout/Header';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,7 @@ import { Plus, MoreHorizontal, Pencil, Trash2, CalendarDays, ZapOff, CheckCircle
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { formatCurrency } from '@/lib/format';
+import { catColor } from '@/lib/colors';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,7 +33,7 @@ import {
 
 export default function SubscriptionsPage() {
     const { categories } = useSpendingCategories();
-    const { recurringTransactions, loading, createRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction } = useRecurringTransactions();
+    const { recurringTransactions, loading, error, refetch, createRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction } = useRecurringTransactions();
 
     const [formOpen, setFormOpen] = useState(false);
     const [editingTransaction, setEditingTransaction] = useState<RecurringTransaction | null>(null);
@@ -100,37 +102,37 @@ export default function SubscriptionsPage() {
     return (
         <div>
             <Header
-                title="Recurring Subscriptions"
-                description="Manage your automated payments and memberships"
+                title="Subscriptions"
+                description="Recurring payments, logged for you automatically"
             />
 
             {/* Summary Cards */}
             <div className="mb-4 grid grid-cols-2 gap-3 sm:mb-6 sm:gap-4 fold:grid-cols-3">
-                <Card className="border-l-4 border-l-primary">
+                <Card className="gap-0 py-0 border-l-4 border-l-primary">
                     <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
                         <CardTitle className="text-xs font-medium sm:text-sm">Monthly Burn Rate</CardTitle>
                     </CardHeader>
                     <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
                         <div className="text-lg font-bold sm:text-2xl">{formatCurrency(totalMonthlyCost, 'SGD', 0)}</div>
-                        <p className="text-[11px] text-muted-foreground sm:text-xs">
+                        <p className="text-[12px] text-muted-foreground sm:text-xs">
                             Projected active cost per month
                         </p>
                     </CardContent>
                 </Card>
 
-                <Card className="border-l-4 border-l-sage">
+                <Card className="gap-0 py-0 border-l-4 border-l-sage">
                     <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
                         <CardTitle className="text-xs font-medium sm:text-sm">Active</CardTitle>
                     </CardHeader>
                     <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
                         <div className="flex items-center gap-2">
-                            <CheckCircle2 className="h-4 w-4 text-sage sm:h-5 sm:w-5" />
-                            <span className="text-lg font-bold text-sage sm:text-2xl">{activeCount}</span>
+                            <CheckCircle2 className="h-4 w-4 text-sage-ink sm:h-5 sm:w-5" />
+                            <span className="text-lg font-bold text-sage-ink sm:text-2xl">{activeCount}</span>
                         </div>
                     </CardContent>
                 </Card>
 
-                <Card className="border-l-4 border-l-muted hidden fold:block">
+                <Card className="gap-0 py-0 border-l-4 border-l-muted hidden fold:block">
                     <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
                         <CardTitle className="text-xs font-medium sm:text-sm">Paused</CardTitle>
                     </CardHeader>
@@ -157,14 +159,12 @@ export default function SubscriptionsPage() {
                 </Button>
             </div>
 
-            {loading ? (
-                <Card>
-                    <CardContent className="flex h-40 items-center justify-center sm:h-64">
-                        Loading subscriptions...
-                    </CardContent>
-                </Card>
+            {error ? (
+                <ErrorState title="Couldn't load your subscriptions" message={error} onRetry={() => refetch()} />
+            ) : loading ? (
+                <Card className="gap-0 py-3"><CardContent><ListSkeleton rows={4} /></CardContent></Card>
             ) : recurringTransactions.length === 0 ? (
-                <Card>
+                <Card className="gap-0 py-0">
                     <CardContent className="flex h-40 flex-col items-center justify-center gap-3 sm:h-64 sm:gap-4">
                         <CalendarDays className="h-8 w-8 text-muted-foreground/50" />
                         <p className="text-sm text-muted-foreground">No automated subscriptions set up yet</p>
@@ -177,13 +177,13 @@ export default function SubscriptionsPage() {
             ) : (
                 <div className="grid gap-3 sm:gap-4 fold:grid-cols-2">
                     {recurringTransactions.map((sub) => (
-                        <Card key={sub.id} className={!sub.is_active ? 'opacity-70 border-dashed bg-muted/20' : ''}>
+                        <Card key={sub.id} className={`gap-0 py-0 ${!sub.is_active ? 'opacity-70 border-dashed bg-muted/20' : ''}`}>
                             <CardHeader className="p-3 pb-2 sm:p-6 sm:pb-2">
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2 min-w-0 flex-1 sm:gap-3">
                                         <div
                                             className="h-3 w-3 shrink-0 rounded-full sm:h-4 sm:w-4"
-                                            style={{ backgroundColor: sub.category?.color || '#6b7280' }}
+                                            style={{ backgroundColor: catColor(sub.category?.color) }}
                                         />
                                         <CardTitle className="text-sm truncate sm:text-base">{sub.description || 'Unnamed Subscription'}</CardTitle>
                                         {!sub.is_active && (
@@ -210,7 +210,7 @@ export default function SubscriptionsPage() {
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem
                                                     onClick={() => setDeleteId(sub.id)}
-                                                    className="text-destructive"
+                                                    className="text-negative"
                                                 >
                                                     <Trash2 className="mr-2 h-4 w-4" />
                                                     Delete
@@ -225,15 +225,15 @@ export default function SubscriptionsPage() {
                                     <div className="flex flex-wrap justify-between gap-x-2 text-xs sm:text-sm items-center">
                                         <div>
                                             <span className="font-semibold text-base sm:text-lg">{formatCurrency(sub.amount, 'SGD', 0)}</span>
-                                            <p className="text-muted-foreground text-[11px] sm:text-xs mt-1">
+                                            <p className="text-muted-foreground text-[12px] sm:text-xs mt-1">
                                                 {formatFrequency(sub)}
                                             </p>
                                         </div>
                                         <div className="text-right">
-                                            <Badge variant="outline" style={sub.category ? { borderColor: `${sub.category.color}40`, color: sub.category.color, backgroundColor: `${sub.category.color}10` } : {}}>
+                                            <Badge variant="outline" style={sub.category ? { borderColor: `color-mix(in oklab, ${catColor(sub.category.color)} 40%, transparent)`, color: catColor(sub.category.color), backgroundColor: `color-mix(in oklab, ${catColor(sub.category.color)} 8%, transparent)` } : {}}>
                                                 {sub.category ? sub.category.name : 'Uncategorized'}
                                             </Badge>
-                                            <p className="text-muted-foreground text-[11px] mt-2">
+                                            <p className="text-muted-foreground text-[12px] mt-2">
                                                 Last run: {sub.last_generated_date ? format(new Date(sub.last_generated_date), 'MMM d, yyyy') : 'Never'}
                                             </p>
                                         </div>

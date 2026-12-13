@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorState } from '@/components/ui/states';
 import { useState } from 'react';
 import { Header } from '@/components/layout/Header';
 import { Button } from '@/components/ui/button';
@@ -43,7 +44,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 export default function AssetsPage() {
-  const { assets, loading, createAsset, updateAsset, deleteAsset, refetch } = useAssets();
+  const { assets, loading, error, createAsset, updateAsset, deleteAsset, refetch } = useAssets();
   const { categories, createCategory, updateCategory, deleteCategory, refetch: refetchCategories } = useAssetCategories();
   const { sources, createSource, updateSource, deleteSource, refetch: refetchSources } = useAssetSources();
 
@@ -92,7 +93,7 @@ export default function AssetsPage() {
       case 'investment': return 'Invest';
       case 'cash': return 'Cash';
       case 'property': return 'Property';
-      case 'liability': return 'Liability';
+      case 'liability': return 'Debts';
       case 'cpf': return 'CPF';
       default: return type.charAt(0).toUpperCase() + type.slice(1);
     }
@@ -227,7 +228,7 @@ export default function AssetsPage() {
 
   return (
     <div>
-      <Header title="Assets" description="Manage your assets and liabilities" />
+      <Header title="Assets" description="What you own and owe, by account" />
 
       {/* Main Tabs */}
       <Tabs value={mainTab} onValueChange={setMainTab} className="mb-4">
@@ -246,9 +247,9 @@ export default function AssetsPage() {
             <div className="overflow-x-auto hide-scrollbar">
               <Tabs value={selectedTab} onValueChange={setSelectedTab}>
                 <TabsList className="h-auto inline-flex w-max">
-                  <TabsTrigger value="all" className="text-xs px-2 py-1.5">All</TabsTrigger>
+                  <TabsTrigger value="all" className="px-3 py-1.5 text-sm">All</TabsTrigger>
                   {activeTypes.map(type => (
-                    <TabsTrigger key={type} value={type} className="text-xs px-2 py-1.5">
+                    <TabsTrigger key={type} value={type} className="px-3 py-1.5 text-sm">
                       {typeLabel(type)}
                     </TabsTrigger>
                   ))}
@@ -262,7 +263,7 @@ export default function AssetsPage() {
           </div>
 
           {/* Summary */}
-          <Card className="mb-4 border-l-4 border-l-sage">
+          <Card className="gap-0 py-0 mb-4 border-l-4 border-l-sage">
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -277,7 +278,7 @@ export default function AssetsPage() {
               {gainCount > 0 && (
                 <div className="mt-3 flex items-center justify-between border-t pt-3 text-sm">
                   <span className="text-muted-foreground">Gain / Loss ({gainCount} tracked)</span>
-                  <span className={`font-semibold ${totalGain >= 0 ? 'text-sage' : 'text-destructive'}`}>
+                  <span className={`font-semibold ${totalGain >= 0 ? 'text-sage-ink' : 'text-negative'}`}>
                     {totalGain >= 0 ? '+' : ''}{formatCurrency(totalGain, 'SGD', 0)}
                   </span>
                 </div>
@@ -286,7 +287,9 @@ export default function AssetsPage() {
           </Card>
 
           {/* Assets List */}
-          {loading ? (
+          {error ? (
+            <ErrorState title="Couldn't load your assets" message={error} onRetry={() => refetch()} />
+          ) : loading ? (
             <div className="space-y-3">
               <Skeleton className="h-[72px] w-full rounded-xl" />
               <Skeleton className="h-[72px] w-full rounded-xl" />
@@ -294,7 +297,7 @@ export default function AssetsPage() {
               <Skeleton className="h-[72px] w-full rounded-xl" />
             </div>
           ) : Object.keys(groupedAssets).length === 0 ? (
-            <Card>
+            <Card className="gap-0 py-0">
               <CardContent className="flex h-40 flex-col items-center justify-center gap-3">
                 <p className="text-muted-foreground">No assets found</p>
                 <Button size="sm" onClick={() => setAssetFormOpen(true)}>
@@ -310,7 +313,7 @@ export default function AssetsPage() {
                 const isExpanded = expandedCategory === categoryName;
 
                 return (
-                  <Card key={categoryName}>
+                  <Card key={categoryName} className="gap-0 py-0">
                     <CardHeader
                       className="p-3 cursor-pointer md:p-4"
                       role="button"
@@ -346,7 +349,7 @@ export default function AssetsPage() {
                                 <p className="font-medium truncate">{asset.name}</p>
                                 <p className="text-xs text-muted-foreground">
                                   {asset.source?.name}
-                                  {asset.is_auto_tracked && <span className="ml-1 text-green-600 font-medium">(Auto)</span>}
+                                  {asset.is_auto_tracked && <span className="ml-1 text-positive font-medium">(Auto)</span>}
                                 </p>
                               </div>
                               <div className="flex items-center gap-2">
@@ -356,7 +359,7 @@ export default function AssetsPage() {
                                     <div className="text-xs text-muted-foreground">≈ {formatCurrency(asset.value_sgd, 'SGD', 0)}</div>
                                   )}
                                   {gainOf(asset) != null && (
-                                    <div className={`text-xs ${gainOf(asset)! >= 0 ? 'text-sage' : 'text-destructive'}`}>
+                                    <div className={`text-xs ${gainOf(asset)! >= 0 ? 'text-sage-ink' : 'text-negative'}`}>
                                       {gainOf(asset)! >= 0 ? '+' : ''}{formatCurrency(gainOf(asset)!, 'SGD', 0)}
                                     </div>
                                   )}
@@ -371,7 +374,7 @@ export default function AssetsPage() {
                                     <DropdownMenuItem onClick={() => { setEditingAsset(asset); setAssetFormOpen(true); }}>
                                       <Pencil className="mr-2 h-4 w-4" />Edit
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'asset', id: asset.id, message: 'Delete this asset?', asset })} className="text-destructive">
+                                    <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'asset', id: asset.id, message: 'Delete this asset?', asset })} className="text-negative">
                                       <Trash2 className="mr-2 h-4 w-4" />Delete
                                     </DropdownMenuItem>
                                   </DropdownMenuContent>
@@ -399,7 +402,7 @@ export default function AssetsPage() {
                                   <TableCell className="font-medium">
                                     {asset.name}
                                     {asset.is_auto_tracked && (
-                                      <Badge variant="outline" className="ml-2 text-[10px] h-4 px-1 bg-green-50 text-green-700 border-green-200">
+                                      <Badge variant="outline" className="ml-2 text-[12px] h-5 px-1.5 bg-sage/15 text-positive border-sage/40">
                                         Live
                                       </Badge>
                                     )}
@@ -411,7 +414,7 @@ export default function AssetsPage() {
                                       <div className="text-xs text-muted-foreground">≈ {formatCurrency(asset.value_sgd, 'SGD', 0)}</div>
                                     )}
                                     {gainOf(asset) != null && (
-                                      <div className={`text-xs ${gainOf(asset)! >= 0 ? 'text-sage' : 'text-destructive'}`}>
+                                      <div className={`text-xs ${gainOf(asset)! >= 0 ? 'text-sage-ink' : 'text-negative'}`}>
                                         {gainOf(asset)! >= 0 ? '+' : ''}{formatCurrency(gainOf(asset)!, 'SGD', 0)}
                                       </div>
                                     )}
@@ -426,7 +429,7 @@ export default function AssetsPage() {
                                         <DropdownMenuItem onClick={() => { setEditingAsset(asset); setAssetFormOpen(true); }}>
                                           <Pencil className="mr-2 h-4 w-4" />Edit
                                         </DropdownMenuItem>
-                                        <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'asset', id: asset.id, message: 'Delete this asset?', asset })} className="text-destructive">
+                                        <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'asset', id: asset.id, message: 'Delete this asset?', asset })} className="text-negative">
                                           <Trash2 className="mr-2 h-4 w-4" />Delete
                                         </DropdownMenuItem>
                                       </DropdownMenuContent>
@@ -450,7 +453,7 @@ export default function AssetsPage() {
         <TabsContent value="settings" className="mt-4">
           <div className="space-y-4">
             {/* Categories */}
-            <Card>
+            <Card className="gap-0 py-0">
               <CardHeader className="p-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -483,7 +486,7 @@ export default function AssetsPage() {
                           <DropdownMenuItem onClick={() => { setEditingCategory(cat); setCategoryFormOpen(true); }}>
                             <Pencil className="mr-2 h-4 w-4" />Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'category', id: cat.id, message: 'Delete this category? All related sources and assets will be deleted.' })} className="text-destructive">
+                          <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'category', id: cat.id, message: 'Delete this category? All related sources and assets will be deleted.' })} className="text-negative">
                             <Trash2 className="mr-2 h-4 w-4" />Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -495,7 +498,7 @@ export default function AssetsPage() {
             </Card>
 
             {/* Sources */}
-            <Card>
+            <Card className="gap-0 py-0">
               <CardHeader className="p-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -527,7 +530,7 @@ export default function AssetsPage() {
                           <DropdownMenuItem onClick={() => { setEditingSource(src); setSourceFormOpen(true); }}>
                             <Pencil className="mr-2 h-4 w-4" />Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'source', id: src.id, message: 'Delete this source? Assets using it will also be deleted.' })} className="text-destructive">
+                          <DropdownMenuItem onClick={() => setDeleteTarget({ type: 'source', id: src.id, message: 'Delete this source? Assets using it will also be deleted.' })} className="text-negative">
                             <Trash2 className="mr-2 h-4 w-4" />Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>

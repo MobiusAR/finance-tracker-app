@@ -1,79 +1,71 @@
 'use client';
 
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { createClient } from '@/lib/supabase/client';
-import { Button } from '@/components/ui/button';
-import { Wallet, LogOut } from 'lucide-react';
-import { toast } from 'sonner';
-import { navigation } from '@/lib/navigation';
+import { LogOut, Plus } from 'lucide-react';
+import { isActivePath, navigation } from '@/lib/navigation';
 import { TransitionLink } from './TransitionLink';
 import { ThemeToggle } from './ThemeToggle';
+import { BrandMark } from './BrandMark';
+import { openQuickAdd } from '@/components/forms/quickAddEvents';
+import { useSignOut } from '@/hooks/useSignOut';
 
+/** Desktop (lg+) sidebar. Add expense lives here instead of a floating button, so nothing covers figures. */
 export function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
+  const signOut = useSignOut();
 
-  const handleSignOut = async () => {
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-      router.push('/login');
-      router.refresh();
-    } catch (error) {
-      toast.error('Failed to sign out');
-    }
-  };
-
-  // Below lg this renders as a compact icon rail (unfolded iPhone Duo, small
-  // tablets); from lg up it expands into the full labelled sidebar.
   return (
-    <aside className="fixed left-0 top-0 z-40 flex h-dvh w-[calc(5rem+var(--sal))] flex-col bg-sidebar pl-[var(--sal)] pt-[var(--sat)] pb-[var(--sab)] text-sidebar-foreground lg:w-[calc(16rem+var(--sal))]">
-      {/* Logo */}
-      <div className="flex h-16 shrink-0 items-center justify-center gap-2 border-b border-sidebar-border lg:justify-start lg:px-6">
-        <Wallet className="h-6 w-6 text-terracotta" />
-        <span className="hidden font-serif text-lg font-semibold tracking-wide lg:inline">Finance Tracker</span>
+    <aside className="fixed top-0 left-0 z-40 flex h-dvh w-[calc(16rem+var(--sal))] flex-col bg-sidebar pt-[var(--sat)] pb-[var(--sab)] pl-[var(--sal)] text-sidebar-foreground">
+      <div className="flex h-20 shrink-0 items-center px-6">
+        <BrandMark tone="sidebar" />
       </div>
 
-      {/* Navigation */}
-      <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto p-2 lg:p-4">
+      <div className="px-4 pb-4">
+        <button
+          type="button"
+          onClick={openQuickAdd}
+          className="rail-primary group flex h-12 w-full items-center gap-3 rounded-xl px-4 text-[15px] font-semibold"
+        >
+          <Plus className="size-5" strokeWidth={2.4} />
+          Add expense
+          <kbd className="ml-auto rounded-md bg-black/15 px-1.5 py-0.5 font-sans text-[12px] font-medium text-white/85">N</kbd>
+        </button>
+      </div>
+
+      <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto px-4">
         {navigation.map((item) => {
-          const isActive = pathname === item.href;
+          const isActive = isActivePath(pathname, item.href);
           return (
             <TransitionLink
               key={item.name}
               href={item.href}
-              aria-label={item.name}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[10px] leading-tight transition-all duration-200 lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:py-2.5 lg:text-sm',
+                'group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] transition-colors duration-200',
                 isActive
                   ? 'bg-sidebar-accent font-semibold text-sidebar-foreground'
-                  : 'font-medium text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground'
+                  : 'font-medium text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground'
               )}
             >
-              <item.icon className={cn('h-5 w-5 shrink-0', isActive && 'text-terracotta')} />
-              <span className="max-w-full truncate">{item.name}</span>
+              {isActive && <span aria-hidden className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-full bg-terracotta" />}
+              <item.icon className={cn('size-5 shrink-0', isActive && 'text-terracotta')} />
+              <span className="truncate">{item.name}</span>
             </TransitionLink>
           );
         })}
       </nav>
 
-      {/* Footer with Theme Toggle and Sign Out */}
-      <div className="flex shrink-0 flex-col items-center gap-1 border-t border-sidebar-border p-2 lg:items-stretch lg:p-4">
-        <div className="flex items-center gap-2">
-          <ThemeToggle className="size-11 text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground" />
-          <span className="hidden text-sm text-sidebar-foreground/60 lg:inline">Theme</span>
-        </div>
-        <Button
-          variant="ghost"
-          aria-label="Sign out"
-          className="size-11 justify-center p-0 text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground lg:h-9 lg:w-full lg:justify-start lg:px-4"
-          onClick={handleSignOut}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-sidebar-border px-4 py-3">
+        <button
+          type="button"
+          onClick={signOut}
+          className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-[14px] font-medium text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
         >
-          <LogOut className="h-4 w-4 lg:mr-2" />
-          <span className="hidden lg:inline">Sign Out</span>
-        </Button>
+          <LogOut className="size-4" />
+          Sign out
+        </button>
+        <ThemeToggle className="size-11 text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground" />
       </div>
     </aside>
   );

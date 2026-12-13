@@ -1,64 +1,78 @@
 'use client';
 
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { MonthlySpendingTrend } from '@/hooks/useTransactions';
-import { formatCurrency } from '@/lib/format';
-import { TERRACOTTA } from '@/lib/colors';
+import { formatCompact, formatCurrency } from '@/lib/format';
+import { CHART, DATA } from '@/lib/colors';
+import { ChartDataTable, ChartTooltipCard } from './ChartTooltip';
 
 interface MonthlySpendingTrendChartProps {
   data: MonthlySpendingTrend[];
   budget?: number;
+  height?: number;
+  /** yyyy-MM of the month to highlight (defaults to the latest). */
+  highlight?: string;
 }
 
-const CustomTooltip = ({ active, payload }: {
-  active?: boolean;
-  payload?: Array<{ payload: MonthlySpendingTrend }>;
-}) => {
-  if (active && payload && payload.length) {
-    const data = payload[0].payload;
+/** Twelve months of spending; the selected month is solid, the rest muted, budget as a dashed line. */
+export function MonthlySpendingTrendChart({ data, budget, height = 220, highlight }: MonthlySpendingTrendChartProps) {
+  if (data.length === 0 || data.every((d) => d.total === 0)) {
     return (
-      <div className="rounded-lg border bg-background p-3 shadow-md">
-        <p className="font-medium">{data.label}</p>
-        <p className="text-sm text-muted-foreground">{formatCurrency(data.total, 'SGD', 0)}</p>
-        <p className="text-xs text-muted-foreground">{data.count} transactions</p>
+      <div className="flex items-center justify-center rounded-xl border border-dashed text-sm text-muted-foreground" style={{ height }}>
+        No spending recorded yet
       </div>
     );
   }
-  return null;
-};
-
-export function MonthlySpendingTrendChart({ data, budget }: MonthlySpendingTrendChartProps) {
-  if (data.length === 0) {
-    return (
-      <div className="flex h-[250px] items-center justify-center text-muted-foreground">
-        No spending data yet
-      </div>
-    );
-  }
-
-  const formatYAxis = (value: number) => {
-    if (value >= 1000000) return `$${(value / 1000000).toFixed(1)}M`;
-    if (value >= 1000) return `$${(value / 1000).toFixed(0)}K`;
-    return `$${value}`;
-  };
+  const hi = highlight ?? data[data.length - 1]?.month;
+  const avg = data.filter((d) => d.total > 0).reduce((s, d, _, a) => s + d.total / a.length, 0);
 
   return (
-    <ResponsiveContainer width="100%" height={250}>
-      <BarChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-        <XAxis dataKey="label" tick={{ fontSize: 12 }} className="text-muted-foreground" />
-        <YAxis tickFormatter={formatYAxis} tick={{ fontSize: 12 }} className="text-muted-foreground" />
-        <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0,0,0,0.05)' }} />
-        {budget && budget > 0 && (
-          <ReferenceLine
-            y={budget}
-            stroke="#778DA9"
-            strokeDasharray="4 4"
-            label={{ value: 'Budget', position: 'insideTopRight', fontSize: 11, fill: '#778DA9' }}
-          />
-        )}
-        <Bar dataKey="total" fill={TERRACOTTA} radius={[4, 4, 0, 0]} />
-      </BarChart>
-    </ResponsiveContainer>
+    <>
+      <div style={{ height }} aria-hidden>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 12, right: 8, left: 0, bottom: 0 }} barCategoryGap="22%">
+            <CartesianGrid vertical={false} stroke={CHART.grid} />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: CHART.axis, fontSize: CHART.font }} tickFormatter={(l: string) => l.split(' ')[0]} interval="preserveStartEnd" minTickGap={8} />
+            <YAxis tickFormatter={(v) => formatCompact(v)} tickLine={false} axisLine={false} width={52} tick={{ fill: CHART.axis, fontSize: CHART.font }} tickCount={4} />
+            <Tooltip
+              cursor={{ fill: 'var(--foreground)', fillOpacity: 0.05, radius: 6 } as object}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const d = payload[0].payload as MonthlySpendingTrend;
+                return (
+                  <ChartTooltipCard
+                    title={d.label}
+                    rows={[
+                      { label: 'Spent', value: formatCurrency(d.total, 'SGD', 0), color: DATA.terracotta },
+                      { label: 'Transactions', value: String(d.count), muted: true },
+                      ...(budget ? [{ label: 'Budget', value: formatCurrency(budget, 'SGD', 0), muted: true }] : []),
+                    ]}
+                  />
+                );
+              }}
+            />
+            {budget && budget > 0 ? (
+              <ReferenceLine
+                y={budget}
+                stroke="var(--foreground)"
+                strokeOpacity={0.55}
+                strokeDasharray="5 4"
+                label={{ value: `Budget ${formatCompact(budget)}`, position: 'insideTopRight', fontSize: 12, fill: 'var(--muted-foreground)' }}
+              />
+            ) : null}
+            <Bar dataKey="total" radius={[6, 6, 2, 2]} isAnimationActive={false}>
+              {data.map((d) => (
+                <Cell key={d.month} fill={DATA.terracotta} fillOpacity={d.month === hi ? 1 : 0.38} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <ChartDataTable
+        caption={`Monthly spending, last ${data.length} months. Average ${formatCurrency(avg, 'SGD', 0)}.`}
+        headers={['Month', 'Spent', 'Transactions']}
+        rows={data.map((d) => [d.label, formatCurrency(d.total, 'SGD', 0), d.count])}
+      />
+    </>
   );
 }

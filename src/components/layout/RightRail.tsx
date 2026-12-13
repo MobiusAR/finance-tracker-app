@@ -1,13 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { Ellipsis, LogOut, Moon, Plus, Sun } from 'lucide-react';
-import { toast } from 'sonner';
+import { Ellipsis, LogOut, Moon, PanelBottom, Plus, Sun } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { createClient } from '@/lib/supabase/client';
-import { navigation } from '@/lib/navigation';
+import { isActivePath, navigation } from '@/lib/navigation';
+import { useSignOut } from '@/hooks/useSignOut';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,8 +16,24 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TransitionLink } from './TransitionLink';
-import { DUO, RAIL_GEOMETRY_EVENT, readRailGeometry, tabsThatFit, type RailGeometry } from './railLayout';
-import { QUICK_ADD_EVENT } from '@/components/forms/QuickAddExpense';
+import { DUO, RAIL_GEOMETRY_EVENT, readRailGeometry, tabsThatFit, writeNavPref, type RailGeometry } from './railLayout';
+import { openQuickAdd } from '@/components/forms/quickAddEvents';
+
+/** A label pill that slides out to the page side of a rail control. */
+function RailLabel({ text, show }: { text: string; show: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'rail-label pointer-events-none absolute top-1/2 right-[calc(100%+10px)] -translate-y-1/2 rounded-full px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap',
+        'in-data-[rail-side=left]:right-auto in-data-[rail-side=left]:left-[calc(100%+10px)]',
+        show ? 'rail-label-on' : ''
+      )}
+    >
+      {text}
+    </span>
+  );
+}
 
 /** Round controls in the top group: Add, More. */
 const TOP_CONTROLS = 2;
@@ -59,8 +74,50 @@ export function RightRail() {
 
   const activeIndex = Math.max(
     0,
-    navigation.findIndex((n) => (n.href === '/' ? pathname === '/' : pathname.startsWith(n.href)))
+    navigation.findIndex((n) => isActivePath(pathname, n.href))
   );
+
+  // Icons alone are not enough: after each navigation the active tab's name
+  // shows for a moment, and a long press (or hover / keyboard focus) on any
+  // control shows its name.
+  const [flash, setFlash] = useState<string | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
+  const pressTimer = useRef<number | undefined>(undefined);
+  const peeked = useRef(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the label is a timed response to navigation
+    setFlash(pathname);
+    const id = window.setTimeout(() => setFlash(null), 1600);
+    return () => window.clearTimeout(id);
+  }, [pathname]);
+  const pressHandlers = (key: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      peeked.current = false;
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = window.setTimeout(() => {
+        peeked.current = true;
+        setPeek(key);
+      }, 420);
+    },
+    onPointerUp: () => {
+      window.clearTimeout(pressTimer.current);
+      window.setTimeout(() => setPeek((p) => (p === key ? null : p)), 900);
+    },
+    onPointerCancel: () => {
+      window.clearTimeout(pressTimer.current);
+      setPeek(null);
+    },
+    onClickCapture: (e: React.MouseEvent) => {
+      // A long press only shows the name; it does not also navigate.
+      if (peeked.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        peeked.current = false;
+      }
+    },
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  });
 
   const { shown, hidden } = useMemo(() => {
     const fit = geo && viewH ? Math.min(navigation.length, tabsThatFit(geo, viewH, TOP_CONTROLS)) : navigation.length;
@@ -73,20 +130,15 @@ export function RightRail() {
 
   const bubbleIndex = shown.findIndex((n) => n === navigation[activeIndex]);
 
-  const handleSignOut = async () => {
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-      router.push('/login');
-      router.refresh();
-    } catch {
-      toast.error('Failed to sign out');
-    }
+  const handleSignOut = useSignOut();
+  const switchToBottomBar = () => {
+    writeNavPref('bars');
+    window.__applyRailLayout?.();
   };
 
   const isDark = resolvedTheme === 'dark';
   const round =
-    'flex size-[49px] shrink-0 items-center justify-center rounded-full outline-none transition-[transform,background-color,color] duration-200 active:scale-[0.92] focus-visible:ring-2 focus-visible:ring-ring';
+    'group/rc relative flex size-[49px] shrink-0 items-center justify-center rounded-full outline-none transition-[transform,background-color,color] duration-200 active:scale-[0.92] focus-visible:ring-2 focus-visible:ring-ring [-webkit-touch-callout:none]';
 
   return (
     <aside
@@ -110,10 +162,12 @@ export function RightRail() {
             type="button"
             aria-label="Add expense"
             title="Add expense"
-            onClick={() => window.dispatchEvent(new Event(QUICK_ADD_EVENT))}
+            onClick={openQuickAdd}
             className={cn(round, 'rail-primary')}
+            {...pressHandlers('add')}
           >
             <Plus className="size-[22px]" strokeWidth={2.25} />
+            <RailLabel text="Add expense" show={peek === 'add'} />
           </button>
 
           <DropdownMenu>
@@ -138,7 +192,7 @@ export function RightRail() {
             >
               {hidden.length > 0 && (
                 <>
-                  <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+                  <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1 text-[12px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
                     More places
                   </DropdownMenuLabel>
                   {hidden.map((item) => (
@@ -160,6 +214,10 @@ export function RightRail() {
               >
                 {isDark ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
                 {isDark ? 'Light appearance' : 'Dark appearance'}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={switchToBottomBar} className="gap-3 rounded-xl px-2.5 py-2.5 text-[15px]">
+                <PanelBottom className="size-[18px]" />
+                Use bottom tab bar
               </DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
@@ -199,12 +257,14 @@ export function RightRail() {
                 title={item.name}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex w-full items-center justify-center rounded-full outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring',
-                  active ? 'text-terracotta' : 'text-muted-foreground hover:text-foreground'
+                  'group/rc relative flex w-full items-center justify-center rounded-full outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring [-webkit-touch-callout:none]',
+                  active ? 'text-terracotta-ink' : 'text-muted-foreground hover:text-foreground'
                 )}
                 style={{ height: DUO.pillItem }}
+                {...pressHandlers(item.href)}
               >
                 <item.icon className="size-[21px]" strokeWidth={active ? 2.1 : 1.75} />
+                <RailLabel text={item.name} show={peek === item.href || (active && flash === pathname)} />
               </TransitionLink>
             );
           })}

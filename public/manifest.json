@@ -43,5 +43,33 @@
         }
     ],
     "screenshots": [],
-    "id": "finance-tracker-pwa"
+    "id": "finance-tracker-pwa",
+    "shortcuts": [
+        {
+            "name": "Add expense",
+            "short_name": "Add",
+            "description": "Log an expense straight away",
+            "url": "/?add=expense",
+            "icons": [
+                {
+                    "src": "/icon-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        },
+        {
+            "name": "Spending",
+            "short_name": "Spending",
+            "description": "This month's expenses",
+            "url": "/spending",
+            "icons": [
+                {
+                    "src": "/icon-192x192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        }
+    ]
 }

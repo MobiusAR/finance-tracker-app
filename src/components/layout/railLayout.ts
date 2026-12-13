@@ -35,6 +35,70 @@ export const DUO = {
   inlineCol: 72,
 } as const;
 
+/**
+ * iPhone Duo screens in points (= CSS px): closed 466x678, open 951x669.
+ * From duet-ui's research notes (simulator, iOS 27.1). screen.* goes stale in
+ * Safari after a fold, but it always stays one of these, so it is still a
+ * reliable "this is a Duo" signal.
+ */
+export const DUO_SCREENS: ReadonlyArray<readonly [number, number]> = [
+  [466, 678],
+  [669, 951],
+];
+
+/** Navigation preference, stored per device. "auto" = rail only on a Duo. */
+export type NavPref = 'auto' | 'rail' | 'bars';
+export const NAV_PREF_KEY = 'nav-style';
+
+export function readNavPref(): NavPref {
+  try {
+    const v = window.localStorage.getItem(NAV_PREF_KEY);
+    return v === 'rail' || v === 'bars' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function writeNavPref(pref: NavPref) {
+  try {
+    if (pref === 'auto') window.localStorage.removeItem(NAV_PREF_KEY);
+    else window.localStorage.setItem(NAV_PREF_KEY, pref);
+  } catch {
+    /* private mode: the choice just will not persist */
+  }
+}
+
+export type DuoInput = {
+  /** Largest side safe-area inset. */
+  sideInset: number;
+  screenWidth: number;
+  screenHeight: number;
+  outerWidth: number;
+  innerWidth: number;
+  touch: boolean;
+  pref: NavPref;
+};
+
+/**
+ * Is this an iPhone Duo (so the right-side rail is the native convention)?
+ *  - a side inset of 60+ is the Duo's status column (Home Screen app);
+ *  - a touch screen of a Duo size;
+ *  - Safari's 80-88px side column (outer minus inner width) on a touch screen.
+ * Every other phone gets the standard bottom tab bar. The Navigation setting
+ * can force either.
+ */
+export function isDuo(i: DuoInput): boolean {
+  if (i.pref === 'rail') return true;
+  if (i.pref === 'bars') return false;
+  if (i.sideInset >= DUO.stripMin) return true;
+  if (!i.touch) return false;
+  const s = Math.min(i.screenWidth, i.screenHeight);
+  const l = Math.max(i.screenWidth, i.screenHeight);
+  if (DUO_SCREENS.some(([a, b]) => Math.abs(s - a) <= 4 && Math.abs(l - b) <= 4)) return true;
+  const column = i.outerWidth - i.innerWidth;
+  return i.outerWidth > 0 && column >= 80 && column <= 88;
+}
+
 export type RailMode = 'strip' | 'inline';
 export type RailSide = 'left' | 'right';
 
@@ -60,12 +124,15 @@ export type RailGeometry = {
   edge: number;
   /** Page-coordinate offset of the viewport below the screen top (strip mode). */
   offsetTop: number;
+  /** The device is an iPhone Duo (or the user chose the rail). */
+  duo: boolean;
 };
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-export function computeRailGeometry(i: RailGeometryInput): RailGeometry {
+export function computeRailGeometry(i: RailGeometryInput & { duo?: boolean }): RailGeometry {
   const { insets } = i;
+  const duo = i.duo ?? false;
   const side: RailSide = insets.left > insets.right ? 'left' : 'right';
   const inset = Math.max(insets.left, insets.right);
 
@@ -84,6 +151,7 @@ export function computeRailGeometry(i: RailGeometryInput): RailGeometry {
       bottom: round1(Math.max(DUO.bottom, insets.bottom)),
       edge: round1(DUO.centerFromEdge - DUO.control / 2),
       offsetTop: round1(offsetTop),
+      duo,
     };
   }
 
@@ -95,6 +163,7 @@ export function computeRailGeometry(i: RailGeometryInput): RailGeometry {
     bottom: round1(insets.bottom + 12),
     edge: round1(insets.right + (DUO.inlineCol - DUO.control) / 2),
     offsetTop: 0,
+    duo,
   };
 }
 
@@ -145,11 +214,24 @@ export function applyGeometry(g: RailGeometry) {
   root.style.setProperty('--rail-edge', `${g.edge}px`);
   root.setAttribute('data-rail-layout', g.mode);
   root.setAttribute('data-rail-side', g.side);
+  if (g.duo) root.setAttribute('data-duo', '');
+  else root.removeAttribute('data-duo');
 }
 
 export function readRailGeometry(): RailGeometry {
+  const insets = measureInsets();
+  const duo = isDuo({
+    sideInset: Math.max(insets.left, insets.right),
+    screenWidth: window.screen.width,
+    screenHeight: window.screen.height,
+    outerWidth: window.outerWidth,
+    innerWidth: window.innerWidth,
+    touch: navigator.maxTouchPoints > 0,
+    pref: readNavPref(),
+  });
   return computeRailGeometry({
-    insets: measureInsets(),
+    duo,
+    insets,
     innerWidth: window.innerWidth,
     innerHeight: window.innerHeight,
     screenWidth: window.screen.width,
@@ -177,6 +259,10 @@ var V={top:'--sat',right:'--sar',bottom:'--sab',left:'--sal'};
 function p(s){var e=document.createElement('div');e.style.cssText='position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding-'+s+':var('+V[s]+',env(safe-area-inset-'+s+',0px))';document.documentElement.appendChild(e);var r=e.getBoundingClientRect();var v=(s==='top'||s==='bottom')?r.height:r.width;e.remove();return v||0;}
 var t=p('top'),r=p('right'),b=p('bottom'),l=p('left');
 var side=l>r?'left':'right',ins=Math.max(l,r),w=innerWidth,h=innerHeight,g;
+var pref='auto';try{var pv=localStorage.getItem('${NAV_PREF_KEY}');if(pv==='rail'||pv==='bars')pref=pv;}catch(e){}
+var ss=Math.min(screen.width,screen.height),sl=Math.max(screen.width,screen.height),tc=navigator.maxTouchPoints>0,oc=outerWidth-innerWidth;
+var Q=${JSON.stringify(DUO_SCREENS)};var dz=false;for(var qi=0;qi<Q.length;qi++){if(Math.abs(ss-Q[qi][0])<=4&&Math.abs(sl-Q[qi][1])<=4)dz=true;}
+var duo=pref==='rail'||(pref!=='bars'&&(ins>=D.stripMin||(tc&&(dz||(outerWidth>0&&oc>=80&&oc<=88)))));
 if(ins>=D.stripMin){var sw=screen.width,sh=screen.height,S=w>h?Math.min(sw,sh):Math.max(sw,sh),off=Math.max(0,S-h);
 g={mode:'strip',side:side,col:ins,top:Math.max(t+D.gap,D.firstSlotTop-off),bottom:Math.max(D.bottom,b),edge:D.centerFromEdge-D.control/2};}
 else g={mode:'inline',side:'right',col:D.inlineCol+r,top:t+12,bottom:b+12,edge:r+(D.inlineCol-D.control)/2};
@@ -184,6 +270,7 @@ var s=document.documentElement.style;
 s.setProperty('--rail-col',g.col+'px');s.setProperty('--rail-top',(Math.round(g.top*10)/10)+'px');
 s.setProperty('--rail-bottom',(Math.round(g.bottom*10)/10)+'px');s.setProperty('--rail-edge',(Math.round(g.edge*10)/10)+'px');
 document.documentElement.setAttribute('data-rail-layout',g.mode);document.documentElement.setAttribute('data-rail-side',g.side);
+if(duo)document.documentElement.setAttribute('data-duo','');else document.documentElement.removeAttribute('data-duo');
 }catch(e){}})();`;
 
 export type LayoutDebugInfo = {
