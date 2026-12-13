@@ -15,6 +15,7 @@ import {
   CreateRecurringTransaction,
 } from '@/lib/supabase/types';
 import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
+import { catColor } from '@/lib/colors';
 
 export const queryKeys = {
   spendingCategories: ['spending-categories'] as const,
@@ -140,6 +141,7 @@ export function useSpendingCategories() {
   return {
     categories: query.data || [],
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
     createCategory: (c: CreateSpendingCategory) => createCategory.mutateAsync(c),
@@ -216,6 +218,7 @@ export function useTransactions(month?: Date) {
   return {
     transactions: query.data || [],
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
     createTransaction: (t: CreateTransaction) => createTransaction.mutateAsync(t),
@@ -248,7 +251,7 @@ export function useSpendingSummary(months: number = 1, baseMonth?: Date) {
 
       (data || []).forEach((transaction) => {
         const categoryName = transaction.category?.name || 'Uncategorized';
-        const categoryColor = transaction.category?.color || '#6b7280';
+        const categoryColor = catColor(transaction.category?.color, '#6b7280');
         const amount = Number(transaction.amount);
 
         if (!categoryTotals[categoryName]) {
@@ -271,6 +274,7 @@ export function useSpendingSummary(months: number = 1, baseMonth?: Date) {
     summary: query.data?.summary || [],
     totalSpending: query.data?.totalSpending || 0,
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
   };
@@ -323,6 +327,7 @@ export function useMonthlySpendingTrend(months: number = 12) {
   return {
     trend: query.data || [],
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
   };
@@ -348,6 +353,7 @@ export function useAllTransactions(enabled: boolean = false) {
   return {
     transactions: query.data || [],
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
   };
@@ -407,6 +413,7 @@ export function useBudgetStatus() {
   return {
     budgetStatus: query.data || [],
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
   };
@@ -478,6 +485,7 @@ export function useBudgetSurplus() {
     monthlyBreakdown: query.data?.monthlyBreakdown || [],
     totalSurplus: query.data?.totalSurplus || 0,
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
   };
@@ -523,6 +531,7 @@ export function useSurplusConfig() {
   return {
     config: query.data || null,
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
     updateConfig: (monthly_income: number, monthly_savings_target: number, initial_balance: number) =>
@@ -573,10 +582,93 @@ export function useAddTransaction() {
         .single();
       if (error) throw error;
       await recalcPastSurplusForDates([data?.transaction_date]);
-      return data;
+      return data as Transaction;
+    },
+    // Optimistic: the row shows in its month's list at once; rolled back if the insert fails.
+    onMutate: async (t: CreateTransaction) => {
+      const date = t.transaction_date ?? format(new Date(), 'yyyy-MM-dd');
+      const key = queryKeys.transactions(date.slice(0, 7));
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<Transaction[]>(key);
+      if (previous) {
+        const cats = qc.getQueryData<SpendingCategory[]>(queryKeys.spendingCategories) || [];
+        const now = new Date().toISOString();
+        const optimistic = {
+          id: `optimistic-${now}`,
+          amount: t.amount,
+          category_id: t.category_id ?? null,
+          description: t.description ?? null,
+          transaction_date: date,
+          created_at: now,
+          updated_at: now,
+          category: cats.find((c) => c.id === t.category_id),
+        } as unknown as Transaction;
+        qc.setQueryData<Transaction[]>(key, [optimistic, ...previous]);
+      }
+      return { key, previous };
+    },
+    onError: (_e, _t, ctx) => {
+      if (ctx?.previous) qc.setQueryData(ctx.key, ctx.previous);
+    },
+    onSettled: () => invalidateSpending(qc),
+  });
+}
+
+export function useDeleteTransaction() {
+  const qc = useQueryClient();
+  const supabase = createClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const oldDate = await getTransactionDate(id);
+      const { error } = await supabase.from('transactions').delete().eq('id', id);
+      if (error) throw error;
+      await recalcPastSurplusForDates([oldDate]);
     },
     onSuccess: () => invalidateSpending(qc),
   });
+}
+
+export interface EntryHabits {
+  /** Category ids, most used in the last 60 days first. */
+  topCategoryIds: string[];
+  /** Past descriptions, most frequent first, with the category they were last filed under. */
+  descriptions: { text: string; categoryId: string | null; count: number }[];
+}
+
+/** Read-only: recent entries, used to suggest categories and descriptions in quick add. */
+export function useEntryHabits(enabled: boolean) {
+  const supabase = createClient();
+  const query = useQuery({
+    queryKey: ['entry-habits'],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<EntryHabits> => {
+      const since = format(subMonths(new Date(), 2), 'yyyy-MM-dd');
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('category_id, description, transaction_date')
+        .gte('transaction_date', since)
+        .order('transaction_date', { ascending: false })
+        .limit(500);
+      if (error) throw error;
+      const catCount: Record<string, number> = {};
+      const descMap: Record<string, { text: string; categoryId: string | null; count: number }> = {};
+      (data || []).forEach((t) => {
+        if (t.category_id) catCount[t.category_id] = (catCount[t.category_id] || 0) + 1;
+        const text = (t.description || '').trim();
+        if (text) {
+          const k = text.toLowerCase();
+          if (!descMap[k]) descMap[k] = { text, categoryId: t.category_id, count: 0 };
+          descMap[k].count += 1;
+        }
+      });
+      return {
+        topCategoryIds: Object.entries(catCount).sort((a, b) => b[1] - a[1]).map(([id]) => id),
+        descriptions: Object.values(descMap).sort((a, b) => b.count - a.count).slice(0, 60),
+      };
+    },
+  });
+  return { habits: query.data ?? { topCategoryIds: [], descriptions: [] } };
 }
 
 export function useRecurringTransactions() {
@@ -635,6 +727,7 @@ export function useRecurringTransactions() {
   return {
     recurringTransactions: query.data || [],
     loading: query.isLoading,
+    fetchedAt: query.dataUpdatedAt,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
     createRecurringTransaction: (t: CreateRecurringTransaction) => createRecurringTransaction.mutateAsync(t),

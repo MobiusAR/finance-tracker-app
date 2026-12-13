@@ -144,7 +144,7 @@ export function SurplusAdjustmentForm({
                                 </div>
                                 <div className="text-sm flex justify-between font-semibold border-t pt-2 border-border">
                                     <span>New Surplus Amount:</span>
-                                    <span className={validSurplusList.find(s => s.id === selectedSurplusId)!.surplus_amount - validSurplusList.find(s => s.id === selectedSurplusId)!.manual_adjustments + (parseFloat(adjustmentValue) || 0) >= 0 ? "text-sage" : "text-destructive"}>
+                                    <span className={validSurplusList.find(s => s.id === selectedSurplusId)!.surplus_amount - validSurplusList.find(s => s.id === selectedSurplusId)!.manual_adjustments + (parseFloat(adjustmentValue) || 0) >= 0 ? "text-sage-ink" : "text-negative"}>
                                         ${(validSurplusList.find(s => s.id === selectedSurplusId)!.surplus_amount - validSurplusList.find(s => s.id === selectedSurplusId)!.manual_adjustments + (parseFloat(adjustmentValue) || 0)).toFixed(2)}
                                     </span>
                                 </div>

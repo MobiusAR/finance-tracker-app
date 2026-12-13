@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { RecurringTransaction, CreateRecurringTransaction, SpendingCategory } from '@/lib/supabase/types';
 import { toast } from 'sonner';
+import { catColor } from '@/lib/colors';
 
 interface RecurringTransactionFormProps {
     open: boolean;
@@ -147,7 +148,7 @@ export function RecurringTransactionForm({
                                                 <div className="flex items-center gap-2">
                                                     <div
                                                         className="h-2 w-2 rounded-full"
-                                                        style={{ backgroundColor: category.color }}
+                                                        style={{ backgroundColor: catColor(category.color) }}
                                                     />
                                                     {category.name}
                                                 </div>

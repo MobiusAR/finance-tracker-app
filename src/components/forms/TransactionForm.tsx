@@ -1,171 +1,346 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { format, subDays } from 'date-fns';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Transaction, SpendingCategory, CreateTransaction, UpdateTransaction } from '@/lib/supabase/types';
-import { toast } from 'sonner';
-import { format } from 'date-fns';
+import { useSheetLayout } from '@/hooks/useMediaQuery';
+import { useEntryHabits } from '@/hooks/useTransactions';
+import { cn } from '@/lib/utils';
+import { catColor } from '@/lib/colors';
+
+export const LAST_CATEGORY_KEY = 'quick-add:last-category';
 
 interface TransactionFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   categories: SpendingCategory[];
-  onSubmit: (data: CreateTransaction | UpdateTransaction) => Promise<void>;
+  onSubmit: (data: CreateTransaction | UpdateTransaction) => Promise<unknown>;
   transaction?: Transaction | null;
+  /** The parent shows its own success toast (e.g. with Undo). */
+  silentSuccess?: boolean;
 }
 
-export function TransactionForm({
-  open,
-  onOpenChange,
-  categories,
-  onSubmit,
-  transaction,
-}: TransactionFormProps) {
+const today = () => format(new Date(), 'yyyy-MM-dd');
+const yesterday = () => format(subDays(new Date(), 1), 'yyyy-MM-dd');
+
+function readLastCategory(): string {
+  try {
+    return window.localStorage.getItem(LAST_CATEGORY_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** Accepts "12", "12.5", "12,50", "$12.50"; returns null when it is not a positive amount. */
+function parseAmount(raw: string): number | null {
+  const cleaned = raw.replace(/[^0-9.,]/g, '').replace(',', '.');
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+
+/**
+ * Add / edit an expense. Built for speed: the amount is focused with a decimal
+ * keypad, the category you used last is preselected, your most-used
+ * categories are one tap away, the date defaults to today, and Return saves.
+ * On touch screens it is a bottom sheet; on desktop a dialog.
+ */
+export function TransactionForm({ open, onOpenChange, categories, onSubmit, transaction, silentSuccess }: TransactionFormProps) {
+  const sheet = useSheetLayout();
+  const isEditing = !!transaction;
+  const { habits } = useEntryHabits(open);
+
   const [amount, setAmount] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [description, setDescription] = useState('');
-  const [date, setDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
+  const [date, setDate] = useState<string>(today());
+  const [showAll, setShowAll] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const addAnother = useRef(false);
 
-  const isEditing = !!transaction;
-
+  // Reset whenever the form opens (or switches to another transaction).
   useEffect(() => {
+    if (!open) return;
     if (transaction) {
-      setAmount(transaction.amount.toString());
+      setAmount(String(transaction.amount));
       setCategoryId(transaction.category_id || '');
       setDescription(transaction.description || '');
       setDate(transaction.transaction_date.slice(0, 10));
+      setCategoryTouched(true);
     } else {
-      resetForm();
+      setAmount('');
+      setCategoryId(readLastCategory());
+      setDescription('');
+      setDate(today());
+      setCategoryTouched(false);
     }
+    setError(null);
+    setShowAll(false);
   }, [transaction, open]);
 
-  const resetForm = () => {
-    setAmount('');
-    setCategoryId('');
-    setDescription('');
-    setDate(format(new Date(), 'yyyy-MM-dd'));
+  // Drop a remembered category that no longer exists.
+  const validCategoryId = categories.some((c) => c.id === categoryId) ? categoryId : '';
+
+  const chips = useMemo(() => {
+    const byId = new Map(categories.map((c) => [c.id, c]));
+    const ordered = [
+      ...habits.topCategoryIds.map((id) => byId.get(id)).filter((c): c is SpendingCategory => !!c),
+      ...categories.filter((c) => !habits.topCategoryIds.includes(c.id)),
+    ];
+    if (showAll) return ordered;
+    const top = ordered.slice(0, 6);
+    const sel = byId.get(validCategoryId);
+    if (sel && !top.includes(sel)) top[top.length - 1] = sel;
+    return top;
+  }, [categories, habits.topCategoryIds, showAll, validCategoryId]);
+
+  const onDescriptionChange = (v: string) => {
+    setDescription(v);
+    // Infer the category from a description you have used before.
+    if (categoryTouched) return;
+    const match = habits.descriptions.find((d) => d.text.toLowerCase() === v.trim().toLowerCase());
+    if (match?.categoryId && categories.some((c) => c.id === match.categoryId)) setCategoryId(match.categoryId);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!amount) {
-      toast.error('Please enter an amount');
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const value = parseAmount(amount);
+    if (value === null) {
+      setError('Enter an amount above zero, like 12.50');
+      amountRef.current?.focus();
       return;
     }
-
+    setError(null);
     try {
       setLoading(true);
       await onSubmit({
-        amount: parseFloat(amount),
-        category_id: categoryId || undefined,
-        description: description || undefined,
+        amount: value,
+        category_id: validCategoryId || undefined,
+        description: description.trim() || undefined,
         transaction_date: date,
       });
-      toast.success(isEditing ? 'Transaction updated' : 'Transaction added');
-      onOpenChange(false);
-      resetForm();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to save transaction');
+      if (validCategoryId) {
+        try {
+          window.localStorage.setItem(LAST_CATEGORY_KEY, validCategoryId);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (!silentSuccess) toast.success(isEditing ? 'Expense updated' : 'Expense added');
+      if (addAnother.current && !isEditing) {
+        setAmount('');
+        setDescription('');
+        setCategoryTouched(false);
+        amountRef.current?.focus();
+      } else {
+        onOpenChange(false);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save. Check your connection and try again.';
+      setError(msg);
+      toast.error(msg);
     } finally {
+      addAnother.current = false;
       setLoading(false);
     }
   };
 
+  const title = isEditing ? 'Edit expense' : 'Add expense';
+  const desc = isEditing ? 'Change the amount, category, date or note.' : 'Amount, a category tap, done.';
+
+  const body = (
+    <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+      {/* Amount */}
+      <div>
+        <Label htmlFor="amount" className="sr-only">Amount</Label>
+        <div
+          className={cn(
+            'flex items-baseline gap-2 rounded-2xl border bg-card px-4 py-3 transition-colors focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20',
+            error && 'border-negative'
+          )}
+        >
+          <span className="font-display text-2xl text-muted-foreground">$</span>
+          <input
+            ref={amountRef}
+            id="amount"
+            name="amount"
+            type="text"
+            inputMode="decimal"
+            enterKeyHint="done"
+            autoComplete="off"
+            autoFocus
+            placeholder="0.00"
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              if (error) setError(null);
+            }}
+            aria-invalid={!!error}
+            aria-describedby={error ? 'amount-error' : undefined}
+            className="tabular w-full min-w-0 bg-transparent font-display text-[40px] leading-none font-semibold tracking-tight outline-none placeholder:text-muted-foreground/40 [@media(pointer:coarse)]:!text-[40px]"
+          />
+        </div>
+        {error && (
+          <p id="amount-error" className="mt-1.5 text-[13px] font-medium text-negative">
+            {error}
+          </p>
+        )}
+      </div>
+
+      {/* Category */}
+      <fieldset>
+        <legend className="mb-2 flex w-full items-center justify-between text-[13px] font-medium text-muted-foreground">
+          Category
+        </legend>
+        <div role="radiogroup" aria-label="Category" className="flex flex-wrap gap-2">
+          {chips.map((c) => {
+            const selected = validCategoryId === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => {
+                  setCategoryId(selected ? '' : c.id);
+                  setCategoryTouched(true);
+                }}
+                className={cn(
+                  'inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-[14px] font-medium transition-all',
+                  selected ? 'border-transparent text-foreground shadow-sm' : 'border-border bg-card text-foreground/85 hover:border-foreground/30'
+                )}
+                style={selected ? { background: `color-mix(in oklab, ${catColor(c.color)} 22%, var(--card))`, boxShadow: `inset 0 0 0 1.5px ${catColor(c.color)}` } : undefined}
+              >
+                {selected ? <Check className="size-4" style={{ color: catColor(c.color) }} /> : <span className="size-2.5 rounded-full" style={{ background: catColor(c.color) }} />}
+                {c.name}
+              </button>
+            );
+          })}
+          {categories.length > 6 && (
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-[14px] font-medium text-muted-foreground hover:text-foreground"
+            >
+              {showAll ? <>Fewer <ChevronUp className="size-4" /></> : <>All {categories.length} <ChevronDown className="size-4" /></>}
+            </button>
+          )}
+          {categories.length === 0 && <p className="text-[14px] text-muted-foreground">No categories yet. You can add them on the Categories page.</p>}
+        </div>
+      </fieldset>
+
+      {/* Note + date */}
+      <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+        <div className="grid gap-2">
+          <Label htmlFor="description" className="text-[13px] text-muted-foreground">Note (optional)</Label>
+          <Input
+            id="description"
+            list="description-suggestions"
+            value={description}
+            onChange={(e) => onDescriptionChange(e.target.value)}
+            placeholder="e.g. Hawker lunch"
+            autoComplete="off"
+            enterKeyHint="done"
+            className="h-11 rounded-xl"
+          />
+          <datalist id="description-suggestions">
+            {habits.descriptions.map((d) => (
+              <option key={d.text} value={d.text} />
+            ))}
+          </datalist>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="date" className="text-[13px] text-muted-foreground">Date</Label>
+          <div className="flex gap-1.5">
+            {[
+              { v: today(), l: 'Today' },
+              { v: yesterday(), l: 'Yesterday' },
+            ].map((d) => (
+              <button
+                key={d.l}
+                type="button"
+                onClick={() => setDate(d.v)}
+                aria-pressed={date === d.v}
+                className={cn(
+                  'min-h-11 rounded-xl border px-3 text-[14px] font-medium transition-colors',
+                  date === d.v ? 'border-transparent bg-primary text-primary-foreground' : 'bg-card hover:border-foreground/30'
+                )}
+              >
+                {d.l}
+              </button>
+            ))}
+            <Input
+              id="date"
+              type="date"
+              value={date}
+              max={today()}
+              onChange={(e) => e.target.value && setDate(e.target.value)}
+              aria-label="Pick a date"
+              className={cn('h-11 w-[9.5rem] rounded-xl', date !== today() && date !== yesterday() && 'border-ring')}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className={cn('flex gap-2 pt-1', sheet ? 'flex-col' : 'flex-row-reverse')}>
+        <Button type="submit" disabled={loading} className="h-12 flex-1 rounded-xl text-[15px] font-semibold">
+          {loading ? 'Saving…' : isEditing ? 'Save changes' : 'Save expense'}
+        </Button>
+        {!isEditing ? (
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={loading}
+            onClick={() => (addAnother.current = true)}
+            className="h-12 rounded-xl px-4 text-[15px]"
+          >
+            Save and add another
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-12 rounded-xl px-5 text-[15px]">
+            Cancel
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+
+  if (sheet) {
+    return (
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent
+          side="bottom"
+          className="max-h-[92dvh] gap-0 overflow-y-auto rounded-t-3xl px-5 pt-2 pb-[calc(var(--sab)+1.25rem)] pr-[max(1.25rem,var(--sar))] pl-[max(1.25rem,var(--sal))]"
+        >
+          <div aria-hidden className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-foreground/15" />
+          <SheetHeader className="px-0 pt-1 pb-4">
+            <SheetTitle className="font-display text-xl">{title}</SheetTitle>
+            <SheetDescription>{desc}</SheetDescription>
+          </SheetHeader>
+          {body}
+        </SheetContent>
+      </Sheet>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="rounded-3xl p-6 sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle>{isEditing ? 'Edit Transaction' : 'Add Transaction'}</DialogTitle>
-          <DialogDescription>
-            {isEditing
-              ? 'Update the transaction details.'
-              : 'Record a new expense or spending.'}
-          </DialogDescription>
+          <DialogTitle className="font-display text-2xl">{title}</DialogTitle>
+          <DialogDescription>{desc}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit}>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="amount">Amount *</Label>
-              <Input
-                id="amount"
-                type="number"
-                step="0.01"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-              />
-            </div>
-
-            <div className="grid gap-2">
-              <Label htmlFor="category">Category</Label>
-              <Select value={categoryId} onValueChange={setCategoryId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map((category) => (
-                    <SelectItem key={category.id} value={category.id}>
-                      <div className="flex items-center gap-2">
-                        <div
-                          className="h-3 w-3 rounded-full"
-                          style={{ backgroundColor: category.color }}
-                        />
-                        {category.name}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid gap-2">
-              <Label htmlFor="date">Date</Label>
-              <Input
-                id="date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </div>
-
-            <div className="grid gap-2">
-              <Label htmlFor="description">Description</Label>
-              <Input
-                id="description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="What was this for?"
-              />
-            </div>
-          </div>
-          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:gap-0">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading} className="w-full sm:w-auto">
-              {loading ? 'Saving...' : isEditing ? 'Update' : 'Add'}
-            </Button>
-          </DialogFooter>
-        </form>
+        {body}
       </DialogContent>
     </Dialog>
   );

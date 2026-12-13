@@ -1,47 +1,75 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
 import { TransactionForm } from '@/components/forms/TransactionForm';
-import { useSpendingCategories, useAddTransaction } from '@/hooks/useTransactions';
-import { CreateTransaction, UpdateTransaction } from '@/lib/supabase/types';
+import { useSpendingCategories, useAddTransaction, useDeleteTransaction } from '@/hooks/useTransactions';
+import { CreateTransaction, Transaction, UpdateTransaction } from '@/lib/supabase/types';
+import { formatCurrency } from '@/lib/format';
+import { QUICK_ADD_EVENT } from './quickAddEvents';
 
-/** Fired by the Duo rail's Add button, which replaces the FAB in rail layouts. */
-export const QUICK_ADD_EVENT = 'quick-add:open';
+export { QUICK_ADD_EVENT } from './quickAddEvents';
 
+/**
+ * The global add-expense sheet. Opens from the sidebar button, the bottom
+ * bar's Add, the Duo rail's Add, the N key, and the home-screen shortcut
+ * (/?add=expense, declared in manifest.json).
+ */
 export function QuickAddExpense() {
   const [open, setOpen] = useState(false);
+  const { categories } = useSpendingCategories();
+  const addTransaction = useAddTransaction();
+  const deleteTransaction = useDeleteTransaction();
 
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener(QUICK_ADD_EVENT, onOpen);
-    return () => window.removeEventListener(QUICK_ADD_EVENT, onOpen);
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'n' && e.key !== 'N') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      setOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+
+    // Deep link from the home-screen shortcut.
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('add') === 'expense') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off read of the launch URL
+      setOpen(true);
+      url.searchParams.delete('add');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+
+    return () => {
+      window.removeEventListener(QUICK_ADD_EVENT, onOpen);
+      window.removeEventListener('keydown', onKey);
+    };
   }, []);
-  const { categories } = useSpendingCategories();
-  const addTransaction = useAddTransaction();
 
   const handleSubmit = async (data: CreateTransaction | UpdateTransaction) => {
-    await addTransaction.mutateAsync(data as CreateTransaction);
+    const created = (await addTransaction.mutateAsync(data as CreateTransaction)) as Transaction | null;
+    const cat = categories.find((c) => c.id === data.category_id);
+    toast.success(`Added ${formatCurrency(Number(data.amount))}${cat ? ` to ${cat.name}` : ''}`, {
+      action: created?.id
+        ? {
+            label: 'Undo',
+            onClick: async () => {
+              try {
+                await deleteTransaction.mutateAsync(created.id);
+                toast.success('Removed');
+              } catch {
+                toast.error('Could not undo. Delete it from Spending instead.');
+              }
+            },
+          }
+        : undefined,
+    });
   };
 
-  return (
-    <>
-      <Button
-        onClick={() => setOpen(true)}
-        size="icon-lg"
-        aria-label="Add expense"
-        className="fixed bottom-8 right-8 z-50 h-14 w-14 rounded-full shadow-lg bars:bottom-[calc(var(--mobile-nav-h)+var(--sab)+1rem)] bars:right-[max(1.5rem,var(--sar))] rail:hidden"
-      >
-        <Plus className="h-6 w-6" />
-      </Button>
-
-      <TransactionForm
-        open={open}
-        onOpenChange={setOpen}
-        categories={categories}
-        onSubmit={handleSubmit}
-      />
-    </>
-  );
+  return <TransactionForm open={open} onOpenChange={setOpen} categories={categories} onSubmit={handleSubmit} silentSuccess />;
 }
