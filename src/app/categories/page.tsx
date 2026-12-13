@@ -1,5 +1,7 @@
 'use client';
 
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/states';
 import { useState } from 'react';
 import { Header } from '@/components/layout/Header';
 import { Button } from '@/components/ui/button';
@@ -30,12 +32,13 @@ import {
 } from '@/components/ui/alert-dialog';
 import { SurplusConfigForm } from '@/components/forms/SurplusConfigForm';
 import { SurplusAdjustmentForm } from '@/components/forms/SurplusAdjustmentForm';
+import { catColor } from '@/lib/colors';
 
 export default function CategoriesPage() {
   const { createCategory, updateCategory, deleteCategory } = useSpendingCategories();
-  const { budgetStatus, loading, refetch } = useBudgetStatus();
+  const { budgetStatus, loading, error, refetch } = useBudgetStatus();
   const { totalSurplus, monthlyBreakdown, loading: surplusLoading, refetch: refetchSurplus } = useBudgetSurplus();
-  const { config, updateConfig, loading: configLoading } = useSurplusConfig();
+  const { config, updateConfig } = useSurplusConfig();
 
   const [formOpen, setFormOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
@@ -93,57 +96,57 @@ export default function CategoriesPage() {
   return (
     <div>
       <Header
-        title="Spending Categories"
-        description="Manage your expense categories and track budgets"
+        title="Categories"
+        description="A monthly budget for each kind of spending"
       />
 
       {/* Budget Summary Cards */}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:mb-6 sm:gap-4 md:grid-cols-4">
-        <Card className="border-l-4 border-l-primary">
+        <Card className="gap-0 py-0 border-l-4 border-l-primary">
           <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
             <CardTitle className="text-xs font-medium sm:text-sm">Monthly Budget</CardTitle>
           </CardHeader>
           <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
             <div className="text-lg font-bold sm:text-2xl">{formatCurrency(totalBudget)}</div>
-            <p className="text-[11px] text-muted-foreground sm:text-xs">
+            <p className="text-[12px] text-muted-foreground sm:text-xs">
               {budgetStatus.filter((s) => s.budget).length} categories
             </p>
           </CardContent>
         </Card>
 
-        <Card className="border-l-4 border-l-terracotta">
+        <Card className="gap-0 py-0 border-l-4 border-l-terracotta">
           <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
             <CardTitle className="text-xs font-medium sm:text-sm">Spent</CardTitle>
           </CardHeader>
           <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
             <div className="text-lg font-bold sm:text-2xl">{formatCurrency(totalSpent)}</div>
-            <p className="text-[11px] text-muted-foreground sm:text-xs">
+            <p className="text-[12px] text-muted-foreground sm:text-xs">
               {format(new Date(), 'MMM yyyy')}
             </p>
           </CardContent>
         </Card>
 
-        <Card className="border-l-4 border-l-sage">
+        <Card className="gap-0 py-0 border-l-4 border-l-sage">
           <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
             <CardTitle className="text-xs font-medium sm:text-sm">Status</CardTitle>
           </CardHeader>
           <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
             {overBudgetCount > 0 ? (
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-destructive sm:h-5 sm:w-5" />
-                <span className="text-lg font-bold text-destructive sm:text-2xl">{overBudgetCount}</span>
+                <AlertTriangle className="h-4 w-4 text-negative sm:h-5 sm:w-5" />
+                <span className="text-lg font-bold text-negative sm:text-2xl">{overBudgetCount}</span>
                 <span className="text-xs text-muted-foreground sm:text-sm">over budget</span>
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <CheckCircle className="h-4 w-4 text-sage sm:h-5 sm:w-5" />
-                <span className="text-lg font-bold text-sage sm:text-2xl">All good!</span>
+                <CheckCircle className="h-4 w-4 text-sage-ink sm:h-5 sm:w-5" />
+                <span className="text-lg font-bold text-sage-ink sm:text-2xl">All good!</span>
               </div>
             )}
           </CardContent>
         </Card>
 
-        <Card className="col-span-2 border-l-4 border-l-primary md:col-span-1 relative">
+        <Card className="gap-0 py-0 col-span-2 border-l-4 border-l-primary md:col-span-1 relative">
           <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2 flex flex-row items-center justify-between">
             <CardTitle className="text-xs font-medium sm:text-sm">Budget Surplus</CardTitle>
             <Button
@@ -164,13 +167,13 @@ export default function CategoriesPage() {
                   <PiggyBank className="h-4 w-4 text-muted-foreground sm:h-5 sm:w-5" />
                   <span className="text-lg font-bold text-muted-foreground sm:text-2xl">-</span>
                 </div>
-                <p className="text-[11px] text-muted-foreground sm:text-xs">Starts Mar 2026</p>
+                <p className="text-[12px] text-muted-foreground sm:text-xs">Starts Mar 2026</p>
               </div>
             ) : (
               <div>
                 <div className="flex items-center gap-2">
-                  <PiggyBank className={`h-4 w-4 sm:h-5 sm:w-5 ${totalSurplus + (config?.initial_balance || 0) >= 0 ? 'text-sage' : 'text-destructive'}`} />
-                  <span className={`text-lg font-bold sm:text-2xl ${totalSurplus + (config?.initial_balance || 0) >= 0 ? 'text-sage' : 'text-destructive'}`}>
+                  <PiggyBank className={`h-4 w-4 sm:h-5 sm:w-5 ${totalSurplus + (config?.initial_balance || 0) >= 0 ? 'text-sage-ink' : 'text-negative'}`} />
+                  <span className={`text-lg font-bold sm:text-2xl ${totalSurplus + (config?.initial_balance || 0) >= 0 ? 'text-sage-ink' : 'text-negative'}`}>
                     {formatCurrency(Math.abs(totalSurplus + (config?.initial_balance || 0)))}
                   </span>
                   <Button
@@ -183,13 +186,13 @@ export default function CategoriesPage() {
                     <FileEdit className="h-4 w-4 sm:h-5 sm:w-5" />
                   </Button>
                 </div>
-                <p className="text-[11px] text-muted-foreground sm:text-xs">
+                <p className="text-[12px] text-muted-foreground sm:text-xs">
                   {monthlyBreakdown.length === 0
                     ? 'Base Initial Balance'
                     : `${totalSurplus + (config?.initial_balance || 0) >= 0 ? 'Accumulated savings' : 'Overspent'} · since Mar 2026`}
                 </p>
                 {monthlyBreakdown.find(m => m.id === 'live-projection') && (
-                   <p className="text-[11px] sm:text-xs font-semibold mt-1 opacity-80" title="Month-To-Date projected surplus">
+                   <p className="text-[12px] sm:text-xs font-semibold mt-1 opacity-80" title="Month-To-Date projected surplus">
                       Live MTD: {formatCurrency(monthlyBreakdown.find(m => m.id === 'live-projection')!.surplus_amount)}
                    </p>
                 )}
@@ -217,14 +220,16 @@ export default function CategoriesPage() {
         </Button>
       </div>
 
-      {loading ? (
-        <Card>
-          <CardContent className="flex h-40 items-center justify-center sm:h-64">
-            Loading categories...
-          </CardContent>
-        </Card>
+      {error ? (
+        <ErrorState title="Couldn't load your categories" message={error} onRetry={() => refetch()} />
+      ) : loading ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-32 rounded-3xl" />
+          ))}
+        </div>
       ) : budgetStatus.length === 0 ? (
-        <Card>
+        <Card className="gap-0 py-0">
           <CardContent className="flex h-40 flex-col items-center justify-center gap-3 sm:h-64 sm:gap-4">
             <p className="text-sm text-muted-foreground">No categories found</p>
             <Button size="sm" onClick={() => setFormOpen(true)}>
@@ -236,13 +241,13 @@ export default function CategoriesPage() {
       ) : (
         <div className="grid gap-3 sm:gap-4 fold:grid-cols-2">
           {budgetStatus.map(({ category, spent, budget, remaining, percentUsed, isOverBudget }) => (
-            <Card key={category.id} className={isOverBudget ? 'border border-destructive/30 bg-destructive/5' : ''}>
+            <Card key={category.id} className={`gap-0 py-0 ${isOverBudget ? 'border border-destructive/30 bg-destructive/5' : ''}`}>
               <CardHeader className="p-3 pb-2 sm:p-6 sm:pb-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 min-w-0 flex-1 sm:gap-3">
                     <div
                       className="h-3 w-3 shrink-0 rounded-full sm:h-4 sm:w-4"
-                      style={{ backgroundColor: category.color }}
+                      style={{ backgroundColor: catColor(category.color) }}
                     />
                     <CardTitle className="text-sm truncate sm:text-base">{category.name}</CardTitle>
                     {isOverBudget && (
@@ -254,7 +259,7 @@ export default function CategoriesPage() {
                   </div>
                   <div className="flex items-center gap-1">
                     {isOverBudget && (
-                      <AlertTriangle className="h-4 w-4 text-destructive sm:hidden" />
+                      <AlertTriangle className="h-4 w-4 text-negative sm:hidden" />
                     )}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -269,7 +274,7 @@ export default function CategoriesPage() {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() => setDeleteId(category.id)}
-                          className="text-destructive"
+                          className="text-negative"
                         >
                           <Trash2 className="mr-2 h-4 w-4" />
                           Delete
@@ -287,7 +292,7 @@ export default function CategoriesPage() {
                         <span className="font-medium">{formatCurrency(spent)}</span>
                         <span className="text-muted-foreground"> / {formatCurrency(budget)}</span>
                       </span>
-                      <span className={isOverBudget ? 'text-destructive font-medium' : 'text-muted-foreground'}>
+                      <span className={isOverBudget ? 'text-negative font-medium' : 'text-muted-foreground'}>
                         {remaining !== null && remaining >= 0
                           ? `${formatCurrency(remaining)} left`
                           : `${formatCurrency(Math.abs(remaining || 0))} over`}
@@ -299,7 +304,7 @@ export default function CategoriesPage() {
                         style={{ width: `${Math.min(percentUsed || 0, 100)}%` }}
                       />
                     </div>
-                    <p className="text-[11px] text-muted-foreground sm:text-xs">
+                    <p className="text-[12px] text-muted-foreground sm:text-xs">
                       {percentUsed !== null ? `${Math.round(percentUsed)}% used` : ''}
                     </p>
                   </div>
@@ -309,7 +314,7 @@ export default function CategoriesPage() {
                       <span className="font-medium">{formatCurrency(spent)}</span>
                       <span className="text-muted-foreground"> spent</span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground sm:text-xs">No budget set</p>
+                    <p className="text-[12px] text-muted-foreground sm:text-xs">No budget set</p>
                   </div>
                 )}
               </CardContent>

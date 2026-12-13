@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorState, PageSkeleton } from '@/components/ui/states';
 import { useState } from 'react';
 import { useLoans } from '@/hooks/useLoans';
 import { Header } from '@/components/layout/Header';
@@ -7,14 +8,14 @@ import { LoanForm } from '@/components/forms/LoanForm';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Plus, HandCoins, Calendar, Info, Loader2 } from 'lucide-react';
+import { Plus, HandCoins, Calendar, Info } from 'lucide-react';
 import { PersonalLoan, CreatePersonalLoan } from '@/lib/supabase/types';
 import { format } from 'date-fns';
 import { formatCurrency } from '@/lib/format';
 import { LOAN_STATUS_COLORS } from '@/lib/colors';
 
 export default function LoansPage() {
-    const { loans, loading, createLoan, updateLoan } = useLoans();
+    const { loans, loading, error, refetch, createLoan, updateLoan } = useLoans();
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [selectedLoan, setSelectedLoan] = useState<PersonalLoan | undefined>();
 
@@ -48,23 +49,20 @@ export default function LoansPage() {
         }
     };
 
+    if (error) {
+        return <ErrorState className="mt-4" title="Couldn't load your loans" message={error} onRetry={() => refetch()} />;
+    }
+
     if (loading) {
-        return (
-            <div className="flex h-[50vh] items-center justify-center">
-                <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                    <Loader2 className="h-8 w-8 animate-spin text-terracotta" />
-                    <p>Loading personal loans...</p>
-                </div>
-            </div>
-        );
+        return <PageSkeleton hero={false} />;
     }
 
     return (
         <div className="mx-auto w-full max-w-5xl space-y-6 pb-20 md:pb-0">
             <div className="flex items-center justify-between">
                 <Header
-                    title="Personal Loans"
-                    description="Track money you've lent out independently of your core Net Worth."
+                    title="Loans"
+                    description="Money you've lent, kept separate from your net worth"
                 />
                 <Button onClick={handleOpenNew} size="sm" className="hidden md:flex">
                     <Plus className="mr-2 h-4 w-4" /> Add Loan
@@ -73,7 +71,7 @@ export default function LoansPage() {
 
             {/* Summary Cards */}
             <div className="grid grid-cols-2 gap-4 rtl:auto-cols-fr">
-                <Card className="border shadow-sm">
+                <Card className="gap-0 py-0 border shadow-sm">
                     <CardContent className="p-4 sm:p-6">
                         <div className="flex items-center gap-2 text-muted-foreground">
                             <HandCoins className="h-4 w-4" />
@@ -88,7 +86,7 @@ export default function LoansPage() {
                     </CardContent>
                 </Card>
 
-                <Card className="border shadow-sm">
+                <Card className="gap-0 py-0 border shadow-sm">
                     <CardContent className="p-4 sm:p-6">
                         <div className="flex items-center gap-2 text-muted-foreground">
                             <HandCoins className="h-4 w-4" />
@@ -164,7 +162,7 @@ export default function LoansPage() {
                                         </div>
                                         {loan.due_date && (
                                             <div className="flex items-center gap-1.5 font-medium text-foreground/80">
-                                                <Calendar className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                                                <Calendar className="h-3.5 w-3.5 shrink-0 text-terracotta-ink" />
                                                 <span>Due: {format(new Date(loan.due_date), 'MMM d, yyyy')}</span>
                                             </div>
                                         )}
