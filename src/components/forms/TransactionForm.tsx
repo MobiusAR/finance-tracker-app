@@ -198,11 +198,16 @@ export function TransactionForm({ open, onOpenChange, categories, onSubmit, tran
       </div>
 
       {/* Category */}
-      <fieldset>
+      <fieldset className="@container">
         <legend className="mb-2 flex w-full items-center justify-between text-[13px] font-medium text-muted-foreground">
           Category
         </legend>
-        <div role="radiogroup" aria-label="Category" className="flex flex-wrap gap-2">
+        {/* On very narrow sheets (the folded Duo) the chips scroll sideways in two rows instead of stacking one per line. */}
+        <div
+          role="radiogroup"
+          aria-label="Category"
+          className="flex flex-wrap gap-2 @max-2xs:-mx-1 @max-2xs:grid @max-2xs:auto-cols-max @max-2xs:grid-flow-col @max-2xs:grid-rows-2 @max-2xs:overflow-x-auto @max-2xs:px-1 @max-2xs:pb-1"
+        >
           {chips.map((c) => {
             const selected = validCategoryId === c.id;
             return (
@@ -240,8 +245,8 @@ export function TransactionForm({ open, onOpenChange, categories, onSubmit, tran
       </fieldset>
 
       {/* Note + date */}
-      <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-        <div className="grid gap-2">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
+        <div className="grid min-w-0 gap-2">
           <Label htmlFor="description" className="text-[13px] text-muted-foreground">Note (optional)</Label>
           <Input
             id="description"
@@ -259,9 +264,9 @@ export function TransactionForm({ open, onOpenChange, categories, onSubmit, tran
             ))}
           </datalist>
         </div>
-        <div className="grid gap-2">
+        <div className="grid min-w-0 gap-2">
           <Label htmlFor="date" className="text-[13px] text-muted-foreground">Date</Label>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {[
               { v: today(), l: 'Today' },
               { v: yesterday(), l: 'Yesterday' },
