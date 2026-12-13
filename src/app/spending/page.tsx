@@ -1,71 +1,56 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { addMonths, format, isSameMonth, isToday, isYesterday, parseISO, subMonths } from 'date-fns';
+import { BarChart3, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Plus, Receipt, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { Header } from '@/components/layout/Header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { SpendingChart } from '@/components/charts/SpendingChart';
-import { MonthlySpendingTrendChart } from '@/components/charts/MonthlySpendingTrendChart';
-import { TransactionForm } from '@/components/forms/TransactionForm';
-import { useTransactions, useSpendingCategories, useSpendingSummary, useMonthlySpendingTrend, useAllTransactions } from '@/hooks/useTransactions';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/states';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SpendingChart } from '@/components/charts/SpendingChart';
+import { MonthlySpendingTrendChart } from '@/components/charts/lazy';
+import { TransactionForm } from '@/components/forms/TransactionForm';
+import { openQuickAdd } from '@/components/forms/quickAddEvents';
+import { useTransactions, useSpendingCategories, useSpendingSummary, useMonthlySpendingTrend, useAllTransactions } from '@/hooks/useTransactions';
 import { Transaction, CreateTransaction, UpdateTransaction } from '@/lib/supabase/types';
-import { Plus, MoreHorizontal, Pencil, Trash2, ChevronLeft, ChevronRight, ChevronDown, Search, X, SlidersHorizontal, CalendarDays } from 'lucide-react';
-import { toast } from 'sonner';
-import { format, addMonths, subMonths } from 'date-fns';
 import { formatCurrency } from '@/lib/format';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import { cn } from '@/lib/utils';
+import { catColor } from '@/lib/colors';
+
+function dayLabel(date: string) {
+  const d = parseISO(date);
+  if (isToday(d)) return 'Today';
+  if (isYesterday(d)) return 'Yesterday';
+  return format(d, 'EEEE d MMM');
+}
 
 export default function SpendingPage() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
-  const { transactions, loading, createTransaction, updateTransaction, deleteTransaction } =
-    useTransactions(currentMonth);
+  const { transactions, loading, error, refetch, createTransaction, updateTransaction, deleteTransaction } = useTransactions(currentMonth);
   const { categories } = useSpendingCategories();
-  const { summary } = useSpendingSummary(1, currentMonth);
-  const { trend, loading: trendLoading } = useMonthlySpendingTrend(12);
+  const summaryQ = useSpendingSummary(1, currentMonth);
+  const trendQ = useMonthlySpendingTrend(12);
 
   const [formOpen, setFormOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
-  const [openDates, setOpenDates] = useState<Set<string>>(new Set());
-  const prevMonthRef = useRef<string>('');
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  // Search & filter state
+  // Search & filters
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [amountMin, setAmountMin] = useState('');
   const [amountMax, setAmountMax] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-
-  const hasActiveFilters = searchQuery || categoryFilter !== 'all' || amountMin || amountMax;
-
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const hasActiveFilters = !!(searchQuery || categoryFilter !== 'all' || amountMin || amountMax);
   const isSearchingAll = searchQuery.trim().length > 0;
-  const { transactions: allTransactions, loading: allLoading } = useAllTransactions(isSearchingAll);
+  const allQ = useAllTransactions(isSearchingAll);
 
   const clearAllFilters = () => {
     setSearchQuery('');
@@ -74,552 +59,399 @@ export default function SpendingPage() {
     setAmountMax('');
   };
 
-  const sourceTransactions = isSearchingAll ? allTransactions : transactions;
+  const sourceTransactions = isSearchingAll ? allQ.transactions : transactions;
+  const filteredTransactions = useMemo(
+    () =>
+      sourceTransactions.filter((t) => {
+        if (searchQuery) {
+          const q = searchQuery.toLowerCase();
+          const hit =
+            t.description?.toLowerCase().includes(q) ||
+            t.category?.name?.toLowerCase().includes(q) ||
+            (t.amount ? formatCurrency(t.amount).includes(q) : false);
+          if (!hit) return false;
+        }
+        if (categoryFilter === 'uncategorized' && t.category_id) return false;
+        if (categoryFilter !== 'all' && categoryFilter !== 'uncategorized' && t.category_id !== categoryFilter) return false;
+        if (amountMin && Number(t.amount) < Number(amountMin)) return false;
+        if (amountMax && Number(t.amount) > Number(amountMax)) return false;
+        return true;
+      }),
+    [sourceTransactions, searchQuery, categoryFilter, amountMin, amountMax]
+  );
 
-  const filteredTransactions = sourceTransactions.filter((t) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      const matchDesc = t.description ? t.description.toLowerCase().includes(q) : false;
-      const matchCategory = t.category?.name ? t.category.name.toLowerCase().includes(q) : false;
-      const matchAmount = t.amount ? formatCurrency(t.amount).includes(q) : false;
-      if (!matchDesc && !matchCategory && !matchAmount) return false;
-    }
-    if (categoryFilter !== 'all') {
-      if (categoryFilter === 'uncategorized') {
-        if (t.category_id) return false;
-      } else {
-        if (t.category_id !== categoryFilter) return false;
-      }
-    }
-    if (amountMin && Number(t.amount) < Number(amountMin)) return false;
-    if (amountMax && Number(t.amount) > Number(amountMax)) return false;
-    return true;
-  });
+  const days = useMemo(() => {
+    const by: Record<string, Transaction[]> = {};
+    filteredTransactions.forEach((t) => {
+      const d = t.transaction_date.slice(0, 10);
+      (by[d] ||= []).push(t);
+    });
+    return Object.entries(by)
+      .sort(([a], [b]) => (a < b ? 1 : -1))
+      .map(([date, items]) => ({ date, items, total: items.reduce((s, t) => s + Number(t.amount), 0) }));
+  }, [filteredTransactions]);
 
-  // Auto-expand the most recent date when month changes
-  useEffect(() => {
-    const monthKey = format(currentMonth, 'yyyy-MM');
-    const isNewMonth = prevMonthRef.current !== monthKey;
-    if (isNewMonth && transactions.length > 0) {
-      prevMonthRef.current = monthKey;
-      const sortedDates = [...new Set(transactions.map(t => t.transaction_date))]
-        .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
-      if (sortedDates.length > 0) {
-        // Use functional state update to avoid stale closures, though we are setting a new set
-        setTimeout(() => {
-          setOpenDates(new Set([sortedDates[0]]));
-        }, 0);
-      }
-    }
-  }, [transactions, currentMonth]);
-
-  const toggleDate = (date: string) => {
-    setOpenDates(prev => {
+  const toggleDay = (date: string) =>
+    setCollapsed((prev) => {
       const next = new Set(prev);
-      if (next.has(date)) {
-        next.delete(date);
-      } else {
-        next.add(date);
-      }
+      if (next.has(date)) next.delete(date);
+      else next.add(date);
       return next;
     });
-  };
 
-
-
-  const handleCreateTransaction = async (data: CreateTransaction | UpdateTransaction) => {
-    await createTransaction(data as CreateTransaction);
-  };
-
-  const handleUpdateTransaction = async (data: CreateTransaction | UpdateTransaction) => {
+  const handleSubmit = async (data: CreateTransaction | UpdateTransaction) => {
     if (editingTransaction) {
       await updateTransaction(editingTransaction.id, data);
       setEditingTransaction(null);
+    } else {
+      await createTransaction(data as CreateTransaction);
     }
   };
 
-  const handleDeleteTransaction = async (transaction: Transaction) => {
+  // Delete straight away with Undo, rather than a confirm dialog and then Undo.
+  const handleDelete = async (t: Transaction) => {
     try {
-      await deleteTransaction(transaction.id);
-      toast.success('Transaction deleted', {
+      await deleteTransaction(t.id);
+      toast.success(`Deleted ${t.description || t.category?.name || 'expense'} (${formatCurrency(t.amount)})`, {
         action: {
           label: 'Undo',
           onClick: async () => {
             try {
               await createTransaction({
-                amount: transaction.amount,
-                category_id: transaction.category_id || undefined,
-                description: transaction.description || undefined,
-                transaction_date: transaction.transaction_date.slice(0, 10),
+                amount: t.amount,
+                category_id: t.category_id || undefined,
+                description: t.description || undefined,
+                transaction_date: t.transaction_date.slice(0, 10),
               });
-              toast.success('Transaction restored');
+              toast.success('Restored');
             } catch {
-              toast.error('Failed to undo');
+              toast.error('Could not restore it');
             }
           },
         },
       });
     } catch {
-      toast.error('Failed to delete transaction');
+      toast.error('Could not delete. Check your connection and try again.');
     }
   };
 
-  const handleEditTransaction = (transaction: Transaction) => {
-    setEditingTransaction(transaction);
+  const edit = (t: Transaction) => {
+    setEditingTransaction(t);
     setFormOpen(true);
   };
 
-  const goToPreviousMonth = () => {
-    setCurrentMonth((prev) => subMonths(prev, 1));
-  };
+  const monthlyTotal = transactions.reduce((s, t) => s + Number(t.amount), 0);
+  const filteredTotal = filteredTransactions.reduce((s, t) => s + Number(t.amount), 0);
+  const totalBudget = categories.reduce((s, c) => s + (Number(c.budget_amount) || 0), 0);
+  const budgetsByName = Object.fromEntries(categories.map((c) => [c.name, c.budget_amount]));
+  const isCurrentMonth = isSameMonth(currentMonth, new Date());
+  const listLoading = isSearchingAll ? allQ.loading : loading;
+  const listError = isSearchingAll ? allQ.error : error;
 
-  const goToNextMonth = () => {
-    setCurrentMonth((prev) => addMonths(prev, 1));
-  };
-
-  const goToCurrentMonth = () => {
-    setCurrentMonth(new Date());
-  };
-
-  // Group filtered transactions by date
-  const transactionsByDate = filteredTransactions.reduce((acc, transaction) => {
-    const date = transaction.transaction_date;
-    if (!acc[date]) {
-      acc[date] = [];
-    }
-    acc[date].push(transaction);
-    return acc;
-  }, {} as Record<string, Transaction[]>);
-
-  // Calculate monthly total (always from all transactions, not filtered)
-  const monthlyTotal = transactions.reduce(
-    (sum, transaction) => sum + Number(transaction.amount),
-    0
+  const monthSwitcher = (
+    <div className="flex items-center gap-1 rounded-2xl border bg-card p-1" role="group" aria-label="Month">
+      <Button variant="ghost" size="icon" className="size-11 rounded-xl" onClick={() => setCurrentMonth((m) => subMonths(m, 1))} aria-label="Previous month">
+        <ChevronLeft className="size-5" />
+      </Button>
+      <button
+        type="button"
+        onClick={() => setCurrentMonth(new Date())}
+        className="min-h-11 min-w-28 rounded-xl px-2 text-[15px] font-semibold hover:bg-muted"
+        title={isCurrentMonth ? undefined : 'Back to this month'}
+      >
+        {format(currentMonth, 'MMM yyyy')}
+      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-11 rounded-xl"
+        onClick={() => setCurrentMonth((m) => addMonths(m, 1))}
+        disabled={isCurrentMonth}
+        aria-label="Next month"
+      >
+        <ChevronRight className="size-5" />
+      </Button>
+    </div>
   );
 
-  const filteredTotal = filteredTransactions.reduce(
-    (sum, transaction) => sum + Number(transaction.amount),
-    0
+  const insights = (
+    <>
+      <Card className="rounded-3xl">
+        <CardHeader className="pb-3">
+          <CardTitle className="font-display text-[20px] font-semibold">By category</CardTitle>
+          <CardDescription className="text-[13px]">{format(currentMonth, 'MMMM')} · ticks mark each budget</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {summaryQ.error ? (
+            <ErrorState compact message={summaryQ.error} onRetry={() => summaryQ.refetch()} />
+          ) : summaryQ.loading ? (
+            <Skeleton className="h-48 rounded-xl" />
+          ) : (
+            <SpendingChart data={summaryQ.summary} budgets={budgetsByName} />
+          )}
+        </CardContent>
+      </Card>
+      <Card className="rounded-3xl">
+        <CardHeader className="pb-3">
+          <CardTitle className="font-display text-[20px] font-semibold">Last 12 months</CardTitle>
+          <CardDescription className="text-[13px]">Selected month highlighted</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {trendQ.error ? (
+            <ErrorState compact message={trendQ.error} onRetry={() => trendQ.refetch()} />
+          ) : trendQ.loading ? (
+            <Skeleton className="h-[220px] rounded-xl" />
+          ) : (
+            <MonthlySpendingTrendChart data={trendQ.trend} budget={totalBudget} highlight={format(currentMonth, 'yyyy-MM')} />
+          )}
+        </CardContent>
+      </Card>
+    </>
   );
 
   return (
     <div>
       <Header
-        title="Spending Tracker"
-        description="Track your daily expenses and spending habits"
-      />
-
-      {/* Month Navigation & Add Button */}
-      <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center justify-between sm:justify-start sm:gap-2">
-          <div className="flex items-center gap-1 sm:gap-2">
-            <Button variant="outline" size="icon" className="h-8 w-8 sm:h-9 sm:w-9" onClick={goToPreviousMonth}>
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button variant="outline" size="sm" className="text-xs sm:text-sm px-2 sm:px-4" onClick={goToCurrentMonth}>
-              {format(currentMonth, 'MMM yyyy')}
-            </Button>
-            <Button variant="outline" size="icon" className="h-8 w-8 sm:h-9 sm:w-9" onClick={goToNextMonth}>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-          {/* Mobile Buttons */}
-          <div className="flex sm:hidden gap-1.5">
-            <Button
-              variant="outline"
-              size="icon"
-              asChild
-            >
+        title="Spending"
+        actions={
+          <>
+            {monthSwitcher}
+            <Button asChild variant="outline" className="hidden h-11 rounded-xl sm:inline-flex">
               <Link href="/subscriptions">
-                <CalendarDays className="h-4 w-4 text-muted-foreground" />
+                <CalendarDays className="size-4" /> Subscriptions
               </Link>
             </Button>
-            <Button
-              size="sm"
-              className="rail:hidden"
-              onClick={() => {
-                setEditingTransaction(null);
-                setFormOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-
-        {/* Desktop Buttons */}
-        <div className="hidden sm:flex gap-2">
-          <Button variant="outline" asChild>
-            <Link href="/subscriptions">
-              <CalendarDays className="mr-2 h-4 w-4" />
-              Subscriptions
-            </Link>
-          </Button>
-          <Button
-            className="rail:hidden"
-            onClick={() => {
-              setEditingTransaction(null);
-              setFormOpen(true);
-            }}
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Add Transaction
-          </Button>
-        </div>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="mb-4 grid gap-3 sm:mb-6 sm:gap-4 md:grid-cols-2">
-        <Card className="border-l-4 border-l-terracotta">
-          <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
-            <CardTitle className="text-sm sm:text-lg">Monthly Spending</CardTitle>
-            <CardDescription className="text-xs sm:text-sm">{format(currentMonth, 'MMMM yyyy')}</CardDescription>
-          </CardHeader>
-          <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-            <div className="text-xl font-bold sm:text-3xl">{formatCurrency(monthlyTotal, 'SGD', 0)}</div>
-            <p className="text-xs text-muted-foreground sm:text-sm">
-              {transactions.length} transaction{transactions.length !== 1 ? 's' : ''}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
-            <CardTitle className="text-sm sm:text-lg">Spending by Category</CardTitle>
-            <CardDescription className="text-xs sm:text-sm">This month&apos;s breakdown</CardDescription>
-          </CardHeader>
-          <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0 overflow-hidden">
-            <SpendingChart data={summary} />
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Monthly Spending Trend */}
-      <div className="mb-4 sm:mb-6">
-        <Card>
-          <CardHeader className="p-3 pb-1 sm:p-6 sm:pb-2">
-            <CardTitle className="text-sm sm:text-lg">Monthly Spending Trend</CardTitle>
-            <CardDescription className="text-xs sm:text-sm">Last 12 months</CardDescription>
-          </CardHeader>
-          <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-            {trendLoading ? (
-              <Skeleton className="h-[250px] w-full rounded-xl" />
-            ) : (
-              <MonthlySpendingTrendChart
-                data={trend}
-                budget={categories.reduce((sum, c) => sum + (Number(c.budget_amount) || 0), 0)}
-              />
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Search & Filters */}
-      {(!loading && transactions.length > 0) || isSearchingAll ? (
-        <div className="mb-4 space-y-3 sm:mb-6">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search transactions..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 text-sm"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-            <Button
-              variant={showFilters ? 'default' : 'outline'}
-              size="icon"
-              className="h-9 w-9 shrink-0"
-              onClick={() => setShowFilters(!showFilters)}
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-            </Button>
-          </div>
-
-          {showFilters && (
-            <div className="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-end sm:gap-3 sm:p-4">
-              <div className="flex-1 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Category</label>
-                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                  <SelectTrigger className="h-9 text-sm">
-                    <SelectValue placeholder="All categories" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All categories</SelectItem>
-                    <SelectItem value="uncategorized">Uncategorized</SelectItem>
-                    {categories.map((cat) => (
-                      <SelectItem key={cat.id} value={cat.id}>
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: cat.color }}
-                          />
-                          {cat.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex gap-2 flex-1">
-                <div className="flex-1 space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground">Min ($)</label>
-                  <Input
-                    type="number"
-                    placeholder="0"
-                    value={amountMin}
-                    onChange={(e) => setAmountMin(e.target.value)}
-                    className="h-9 text-sm"
-                    min="0"
-                    step="0.01"
-                  />
-                </div>
-                <div className="flex-1 space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground">Max ($)</label>
-                  <Input
-                    type="number"
-                    placeholder="Any"
-                    value={amountMax}
-                    onChange={(e) => setAmountMax(e.target.value)}
-                    className="h-9 text-sm"
-                    min="0"
-                    step="0.01"
-                  />
-                </div>
-              </div>
-              {hasActiveFilters && (
-                <Button variant="ghost" size="sm" onClick={clearAllFilters} className="shrink-0 text-xs">
-                  <X className="mr-1 h-3 w-3" />
-                  Clear
-                </Button>
-              )}
-            </div>
-          )}
-
-          {hasActiveFilters && (
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                {isSearchingAll ? 'Searching all history · ' : ''}
-                Showing {filteredTransactions.length} of {sourceTransactions.length} transactions
-                {filteredTransactions.length !== sourceTransactions.length && (
-                  <> &middot; {formatCurrency(filteredTotal, 'SGD', 0)}</>
-                )}
-              </span>
-              <button onClick={clearAllFilters} className="underline hover:text-foreground">
-                Clear filters
-              </button>
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {/* Transactions List */}
-      {(() => {
-        const listLoading = isSearchingAll ? allLoading : loading;
-        const listTitle = isSearchingAll ? 'Search Results' : 'Transactions';
-        const listDescription = isSearchingAll
-          ? 'Across all history'
-          : `All expenses for ${format(currentMonth, 'MMMM yyyy')}`;
-        const showNoTransactions = !isSearchingAll && transactions.length === 0;
-        const showNoMatch =
-          !listLoading && !showNoTransactions && filteredTransactions.length === 0;
-
-        if (listLoading) {
-          return (
-            <Card>
-              <CardContent className="flex h-40 items-center justify-center text-sm sm:h-64">
-                {isSearchingAll ? 'Searching all history...' : 'Loading transactions...'}
-              </CardContent>
-            </Card>
-          );
+          </>
         }
+      />
 
-        if (showNoTransactions) {
-          return (
-            <Card>
-              <CardContent className="flex h-40 flex-col items-center justify-center gap-3 sm:h-64 sm:gap-4">
-                <p className="text-sm text-muted-foreground">No transactions for {format(currentMonth, 'MMM yyyy')}</p>
-                <Button size="sm" onClick={() => setFormOpen(true)}>
-                  <Plus className="mr-1 h-4 w-4" />
-                  Add Transaction
-                </Button>
-              </CardContent>
-            </Card>
-          );
-        }
-
-        if (showNoMatch) {
-          return (
-            <Card>
-              <CardContent className="flex h-40 flex-col items-center justify-center gap-3 sm:h-64 sm:gap-4">
-                <Search className="h-8 w-8 text-muted-foreground/50" />
-                <p className="text-sm text-muted-foreground">
-                  {isSearchingAll ? 'No transactions match your search' : 'No transactions match your filters'}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+        <div className="min-w-0 space-y-4 lg:col-span-7">
+          {/* Sticky month summary */}
+          <div className="sticky top-[calc(var(--sat)+0.5rem)] z-20 bars:top-[calc(var(--sat)+4rem)]">
+            <div className="rounded-2xl border bg-card/90 px-4 py-3 shadow-[0_10px_30px_-20px_rgba(27,38,59,0.5)] backdrop-blur-xl">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <p className="font-display tabular text-[26px] leading-none font-semibold">
+                  {loading ? <span className="inline-block h-6 w-24 animate-pulse rounded-md bg-accent align-middle" /> : error ? '—' : formatCurrency(monthlyTotal, 'SGD', 0)}
                 </p>
-                <Button size="sm" variant="outline" onClick={clearAllFilters}>
-                  <X className="mr-1 h-4 w-4" />
-                  Clear filters
-                </Button>
-              </CardContent>
-            </Card>
-          );
-        }
-
-        return (
-          <Card>
-            <CardHeader className="p-3 sm:p-6">
-              <CardTitle className="text-base sm:text-lg">{listTitle}</CardTitle>
-              <CardDescription className="text-xs sm:text-sm">{listDescription}</CardDescription>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="divide-y">
-                {Object.entries(transactionsByDate)
-                  .sort(([a], [b]) => new Date(b).getTime() - new Date(a).getTime())
-                  .map(([date, dayTransactions]) => {
-                    const dailyTotal = dayTransactions.reduce((sum, t) => sum + Number(t.amount), 0);
-                    const isOpen = openDates.has(date);
-                    return (
-                      <div key={date}>
-                        <button
-                          onClick={() => toggleDate(date)}
-                          className="w-full flex items-center justify-between px-3 py-2.5 sm:px-6 sm:py-3 hover:bg-muted/50 transition-colors text-left"
-                        >
-                          <div className="flex items-center gap-2">
-                            <ChevronDown
-                              className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`}
-                            />
-                            <span className="text-xs sm:text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                              {format(new Date(date), 'EEE, MMM d')}
-                            </span>
-                            <span className="text-xs text-muted-foreground">({dayTransactions.length})</span>
-                          </div>
-                          <span className="text-sm sm:text-base font-semibold">{formatCurrency(dailyTotal)}</span>
-                        </button>
-
-                        {isOpen && (
-                          <div className="px-3 pb-3 sm:px-6 sm:pb-4">
-                            <div className="space-y-2 sm:hidden">
-                              {dayTransactions.map((transaction) => (
-                                <div key={transaction.id} className="flex items-center justify-between rounded-lg border p-3">
-                                  <div className="flex-1 min-w-0 mr-2">
-                                    <p className="font-medium text-sm truncate">
-                                      {transaction.description || 'No description'}
-                                    </p>
-                                    {transaction.category ? (
-                                      <Badge
-                                        variant="secondary"
-                                        className="mt-1 text-xs"
-                                        style={{
-                                          backgroundColor: `${transaction.category.color}20`,
-                                          color: transaction.category.color,
-                                        }}
-                                      >
-                                        {transaction.category.name}
-                                      </Badge>
-                                    ) : (
-                                      <Badge variant="outline" className="mt-1 text-xs">Uncategorized</Badge>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center gap-1">
-                                    <span className="font-semibold text-sm whitespace-nowrap">
-                                      {formatCurrency(transaction.amount)}
-                                    </span>
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button variant="ghost" size="icon" className="h-10 w-10" aria-label="Transaction actions">
-                                          <MoreHorizontal className="h-4 w-4" />
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        <DropdownMenuItem onClick={() => handleEditTransaction(transaction)}>
-                                          <Pencil className="mr-2 h-4 w-4" />Edit
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem onClick={() => setDeleteTarget(transaction)} className="text-destructive">
-                                          <Trash2 className="mr-2 h-4 w-4" />Delete
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-
-                            <div className="hidden sm:block space-y-1">
-                              {dayTransactions.map((transaction) => (
-                                <div
-                                  key={transaction.id}
-                                  className="flex items-center gap-4 rounded-md px-3 py-2 hover:bg-muted/30 transition-colors"
-                                >
-                                  <div className="flex-1 min-w-0 text-sm">
-                                    {transaction.description || (
-                                      <span className="text-muted-foreground">No description</span>
-                                    )}
-                                  </div>
-                                  <div className="shrink-0">
-                                    {transaction.category ? (
-                                      <Badge
-                                        variant="secondary"
-                                        style={{
-                                          backgroundColor: `${transaction.category.color}20`,
-                                          color: transaction.category.color,
-                                          borderColor: transaction.category.color,
-                                        }}
-                                      >
-                                        {transaction.category.name}
-                                      </Badge>
-                                    ) : (
-                                      <Badge variant="outline">Uncategorized</Badge>
-                                    )}
-                                  </div>
-                                  <div className="w-24 text-right font-medium text-sm shrink-0">
-                                    {formatCurrency(transaction.amount)}
-                                  </div>
-                                  <div className="shrink-0">
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button variant="ghost" size="icon" aria-label="Transaction actions">
-                                          <MoreHorizontal className="h-4 w-4" />
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        <DropdownMenuItem onClick={() => handleEditTransaction(transaction)}>
-                                          <Pencil className="mr-2 h-4 w-4" />
-                                          Edit
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem
-                                          onClick={() => setDeleteTarget(transaction)}
-                                          className="text-destructive"
-                                        >
-                                          <Trash2 className="mr-2 h-4 w-4" />
-                                          Delete
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                <p className="text-[14px] text-muted-foreground">
+                  {error ? 'Unavailable right now' : <>{transactions.length} {transactions.length === 1 ? 'expense' : 'expenses'}</>}
+                  {totalBudget > 0 && !error && <> · {Math.round((monthlyTotal / totalBudget) * 100)}% of {formatCurrency(totalBudget, 'SGD', 0)}</>}
+                </p>
               </div>
-            </CardContent>
-          </Card>
-        );
-      })()}
+              {totalBudget > 0 && !error && (
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className={cn('h-full rounded-full', monthlyTotal > totalBudget ? 'bg-negative' : 'bg-terracotta')}
+                    style={{ width: `${Math.min((monthlyTotal / totalBudget) * 100, 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
 
-      {/* Transaction Form Dialog */}
+          {/* Search & filters, always available */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  aria-label="Search all expenses"
+                  placeholder="Search expenses"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="h-11 rounded-xl pr-10 pl-10"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+              </div>
+              <Button
+                variant={showFilters ? 'default' : 'outline'}
+                size="icon"
+                className="size-11 shrink-0 rounded-xl"
+                onClick={() => setShowFilters((v) => !v)}
+                aria-expanded={showFilters}
+                aria-label="Filters"
+              >
+                <SlidersHorizontal className="size-4" />
+              </Button>
+            </div>
+
+            {showFilters && (
+              <div className="grid gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <div className="space-y-1.5">
+                  <label htmlFor="f-cat" className="text-[13px] font-medium text-muted-foreground">Category</label>
+                  <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                    <SelectTrigger id="f-cat" className="h-11 w-full rounded-xl">
+                      <SelectValue placeholder="All categories" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All categories</SelectItem>
+                      <SelectItem value="uncategorized">Uncategorised</SelectItem>
+                      {categories.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          <span className="flex items-center gap-2">
+                            <span className="size-2.5 rounded-full" style={{ backgroundColor: catColor(cat.color) }} />
+                            {cat.name}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex-1 space-y-1.5">
+                    <label htmlFor="f-min" className="text-[13px] font-medium text-muted-foreground">Min ($)</label>
+                    <Input id="f-min" inputMode="decimal" placeholder="0" value={amountMin} onChange={(e) => setAmountMin(e.target.value)} className="h-11 rounded-xl" />
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <label htmlFor="f-max" className="text-[13px] font-medium text-muted-foreground">Max ($)</label>
+                    <Input id="f-max" inputMode="decimal" placeholder="Any" value={amountMax} onChange={(e) => setAmountMax(e.target.value)} className="h-11 rounded-xl" />
+                  </div>
+                </div>
+                {hasActiveFilters && (
+                  <Button variant="ghost" onClick={clearAllFilters} className="h-11 rounded-xl">
+                    <X className="size-4" /> Clear
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {hasActiveFilters && (
+              <p className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted-foreground">
+                <span>
+                  {isSearchingAll ? 'All history · ' : ''}
+                  {filteredTransactions.length} of {sourceTransactions.length} shown · {formatCurrency(filteredTotal, 'SGD', 0)}
+                </span>
+                <button type="button" onClick={clearAllFilters} className="min-h-11 font-medium text-foreground underline underline-offset-2">
+                  Clear filters
+                </button>
+              </p>
+            )}
+          </div>
+
+          {/* The list */}
+          {listError ? (
+            <ErrorState title="Couldn't load expenses" message={listError} onRetry={() => (isSearchingAll ? allQ.refetch() : refetch())} />
+          ) : listLoading ? (
+            <Card className="rounded-3xl"><CardContent className="pt-2"><ListSkeleton rows={7} /></CardContent></Card>
+          ) : !isSearchingAll && transactions.length === 0 ? (
+            <EmptyState
+              icon={Receipt}
+              title={`Nothing logged for ${format(currentMonth, 'MMMM')}`}
+              description={isCurrentMonth ? 'Add your first expense; it takes a few seconds.' : 'No expenses were recorded this month.'}
+              action={
+                isCurrentMonth ? (
+                  <Button onClick={openQuickAdd} className="h-11 rounded-xl px-5">
+                    <Plus className="size-4" /> Add expense
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : filteredTransactions.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="No matches"
+              description={isSearchingAll ? 'Nothing in your history matches that search.' : 'No expenses match these filters.'}
+              action={<Button variant="outline" onClick={clearAllFilters} className="h-11 rounded-xl">Clear filters</Button>}
+            />
+          ) : (
+            <div className="overflow-clip rounded-3xl border bg-card">
+              {days.map(({ date, items, total }) => {
+                const open = !collapsed.has(date);
+                return (
+                  <section key={date} aria-label={dayLabel(date)} className="border-b last:border-b-0">
+                    <h2 className="sticky top-[calc(var(--sat)+5.25rem)] z-10 bars:top-[calc(var(--sat)+8.75rem)]">
+                      <button
+                        type="button"
+                        onClick={() => toggleDay(date)}
+                        aria-expanded={open}
+                        className="flex min-h-11 w-full items-center justify-between gap-3 bg-card/95 px-4 py-2 text-left font-sans backdrop-blur-md hover:bg-muted/60 sm:px-5"
+                      >
+                        <span className="flex items-center gap-2">
+                          <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', !open && '-rotate-90')} />
+                          <span className="text-[14px] font-semibold">{dayLabel(date)}</span>
+                          <span className="text-[13px] text-muted-foreground">{items.length}</span>
+                        </span>
+                        <span className="tabular text-[14px] font-semibold text-muted-foreground">{formatCurrency(total)}</span>
+                      </button>
+                    </h2>
+                    {open && (
+                      <ul>
+                        {items.map((t) => (
+                          <li key={t.id} className="group flex items-center gap-1 pr-2 pl-2 sm:pr-3">
+                            <button
+                              type="button"
+                              onClick={() => edit(t)}
+                              className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-muted/50 sm:px-3"
+                            >
+                              <span
+                                aria-hidden
+                                className="flex size-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
+                                style={{
+                                  background: `color-mix(in oklab, ${catColor(t.category?.color)} 18%, var(--card))`,
+                                  color: catColor(t.category?.color),
+                                }}
+                              >
+                                {(t.category?.name ?? '?').slice(0, 1)}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[15px] font-medium">{t.description || t.category?.name || 'Expense'}</span>
+                                <span className="block truncate text-[13px] text-muted-foreground">
+                                  {t.description ? t.category?.name ?? 'Uncategorised' : t.category ? 'No note' : 'Uncategorised'}
+                                  {isSearchingAll && <> · {format(parseISO(t.transaction_date), 'd MMM yyyy')}</>}
+                                </span>
+                              </span>
+                              <span className="tabular shrink-0 text-[15px] font-semibold">{formatCurrency(t.amount)}</span>
+                            </button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="size-11 shrink-0 rounded-xl text-muted-foreground" aria-label={`Actions for ${t.description || 'expense'}`}>
+                                  <MoreHorizontal className="size-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="rounded-xl">
+                                <DropdownMenuItem onClick={() => edit(t)} className="min-h-11 gap-2 rounded-lg">
+                                  <Pencil className="size-4" /> Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleDelete(t)} variant="destructive" className="min-h-11 gap-2 rounded-lg">
+                                  <Trash2 className="size-4" /> Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Phones: the charts sit below the list, folded away */}
+          <details className="group rounded-3xl border bg-card lg:hidden" onToggle={(e) => setInsightsOpen((e.target as HTMLDetailsElement).open)}>
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between px-5 text-[15px] font-semibold">
+              <span className="flex items-center gap-2"><BarChart3 className="size-4 text-terracotta-ink" /> Breakdown and 12-month trend</span>
+              <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+            </summary>
+            {insightsOpen && <div className="space-y-4 p-3 pt-0 [&>div]:border-0 [&>div]:shadow-none">{insights}</div>}
+          </details>
+        </div>
+
+        {/* Desktop: charts beside the list */}
+        <aside className="hidden space-y-5 lg:sticky lg:top-[calc(var(--sat)+2rem)] lg:col-span-5 lg:block">{insights}</aside>
+      </div>
+
       <TransactionForm
         open={formOpen}
         onOpenChange={(open) => {
@@ -627,32 +459,9 @@ export default function SpendingPage() {
           if (!open) setEditingTransaction(null);
         }}
         categories={categories}
-        onSubmit={editingTransaction ? handleUpdateTransaction : handleCreateTransaction}
+        onSubmit={handleSubmit}
         transaction={editingTransaction}
       />
-
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Transaction</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete this transaction? You can undo this from the toast.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={() => {
-                if (deleteTarget) handleDeleteTransaction(deleteTarget);
-                setDeleteTarget(null);
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
