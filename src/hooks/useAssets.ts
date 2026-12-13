@@ -289,6 +289,11 @@ export function useNetWorthBreakdown() {
         totalCpf: cpfTotal,
         totalLiabilities: liabilitiesTotal,
         totalGain: gainTotal,
+        // Newest value change across holdings: "prices as of".
+        valuesUpdatedAt: (assets || []).reduce<string | null>(
+          (latest, a) => (a.updated_at && (!latest || a.updated_at > latest) ? a.updated_at : latest),
+          null
+        ),
       };
     },
   });
@@ -301,6 +306,10 @@ export function useNetWorthBreakdown() {
     totalCpf: query.data?.totalCpf || 0,
     totalLiabilities: query.data?.totalLiabilities || 0,
     totalGain: query.data?.totalGain || 0,
+    valuesUpdatedAt: query.data?.valuesUpdatedAt ?? null,
+    hasData: query.data !== undefined,
+    fetchedAt: query.dataUpdatedAt,
+    fetching: query.isFetching,
     loading: query.isLoading,
     error: query.error ? (query.error as Error).message : null,
     refetch: query.refetch,
