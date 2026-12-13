@@ -27,6 +27,7 @@ export function LayoutDebug() {
 
   useEffect(() => {
     if (!enabled) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the overlay when debugging is switched off
       setInfo(null);
       return;
     }
