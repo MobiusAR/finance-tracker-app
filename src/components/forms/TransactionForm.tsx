@@ -202,11 +202,12 @@ export function TransactionForm({ open, onOpenChange, categories, onSubmit, tran
         <legend className="mb-2 flex w-full items-center justify-between text-[13px] font-medium text-muted-foreground">
           Category
         </legend>
-        {/* On very narrow sheets (the folded Duo) the chips scroll sideways in two rows instead of stacking one per line. */}
+        {/* Chips wrap onto more rows when the sheet is narrow (the folded Duo,
+            where the sheet now stops at the rail) so no chip is cut off. */}
         <div
           role="radiogroup"
           aria-label="Category"
-          className="flex flex-wrap gap-2 @max-2xs:-mx-1 @max-2xs:grid @max-2xs:auto-cols-max @max-2xs:grid-flow-col @max-2xs:grid-rows-2 @max-2xs:overflow-x-auto @max-2xs:px-1 @max-2xs:pb-1"
+          className="flex flex-wrap gap-2"
         >
           {chips.map((c) => {
             const selected = validCategoryId === c.id;

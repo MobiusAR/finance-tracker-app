@@ -137,20 +137,17 @@ export function computeRailGeometry(i: RailGeometryInput & { duo?: boolean }): R
   const inset = Math.max(insets.left, insets.right);
 
   if (inset >= DUO.stripMin) {
-    const landscape = i.innerWidth > i.innerHeight;
-    const long = Math.max(i.screenWidth, i.screenHeight);
-    const short = Math.min(i.screenWidth, i.screenHeight);
-    const screenH = landscape ? short : long;
-    const offsetTop = Math.max(0, screenH - i.innerHeight);
-    const top = Math.max(insets.top + DUO.gap, DUO.firstSlotTop - offsetTop);
+    // Interim "strip": web apps cannot draw into the Duo's status column, so
+    // the rail is a strip of our own just beside that column (on its inner
+    // side), laid out like the inline rail. The page clears column + strip.
     return {
       mode: 'strip',
       side,
-      col: inset,
-      top: round1(top),
-      bottom: round1(Math.max(DUO.bottom, insets.bottom)),
-      edge: round1(DUO.centerFromEdge - DUO.control / 2),
-      offsetTop: round1(offsetTop),
+      col: DUO.inlineCol,
+      top: round1(insets.top + 12),
+      bottom: round1(insets.bottom + 12),
+      edge: round1((DUO.inlineCol - DUO.control) / 2),
+      offsetTop: 0,
       duo,
     };
   }
@@ -264,7 +261,7 @@ var ss=Math.min(screen.width,screen.height),sl=Math.max(screen.width,screen.heig
 var Q=${JSON.stringify(DUO_SCREENS)};var dz=false;for(var qi=0;qi<Q.length;qi++){if(Math.abs(ss-Q[qi][0])<=4&&Math.abs(sl-Q[qi][1])<=4)dz=true;}
 var duo=pref==='rail'||(pref!=='bars'&&(ins>=D.stripMin||(tc&&(dz||(outerWidth>0&&oc>=80&&oc<=88)))));
 if(ins>=D.stripMin){var sw=screen.width,sh=screen.height,S=w>h?Math.min(sw,sh):Math.max(sw,sh),off=Math.max(0,S-h);
-g={mode:'strip',side:side,col:ins,top:Math.max(t+D.gap,D.firstSlotTop-off),bottom:Math.max(D.bottom,b),edge:D.centerFromEdge-D.control/2};}
+g={mode:'strip',side:side,col:D.inlineCol,top:t+12,bottom:b+12,edge:(D.inlineCol-D.control)/2};}
 else g={mode:'inline',side:'right',col:D.inlineCol+r,top:t+12,bottom:b+12,edge:r+(D.inlineCol-D.control)/2};
 var s=document.documentElement.style;
 s.setProperty('--rail-col',g.col+'px');s.setProperty('--rail-top',(Math.round(g.top*10)/10)+'px');

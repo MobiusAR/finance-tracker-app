@@ -338,11 +338,40 @@
   --rail-pl: max(0.75rem, var(--sal));
 }
 
-/* Strip mode: the rail lives in iOS's column, so the page only clears the
-   insets on each side (asymmetric on the Duo: never use a shorthand). */
+/* Strip mode: the Duo's status column is a side inset the web app cannot draw
+   in. The rail is a strip of our own just beside that column, so the page
+   clears the column plus the strip (asymmetric on the Duo: never use a
+   shorthand). */
 html[data-rail-layout="strip"] {
+  --rail-pr: calc(var(--sar) + var(--rail-col));
+  --rail-pl: calc(var(--sal) + var(--rail-col));
+}
+html[data-rail-layout="strip"][data-rail-side="left"] {
   --rail-pr: max(0.75rem, var(--sar));
+}
+html[data-rail-layout="strip"][data-rail-side="right"] {
   --rail-pl: max(0.75rem, var(--sal));
+}
+
+/* Sheets, dialogs and the dimming overlay stop at the rail on the Duo, so the
+   rail stays visible and tappable and sheet content never runs under it. */
+@media (max-width: 37.4999rem), (min-width: 37.5rem) and (max-width: 63.9999rem) and (orientation: landscape) {
+  html[data-duo] [data-slot="sheet-overlay"],
+  html[data-duo] [data-slot="dialog-overlay"],
+  html[data-duo] [data-slot="alert-dialog-overlay"] {
+    right: var(--rail-pr);
+  }
+  html[data-duo] [data-slot="sheet-content"][class*="inset-x-0"] {
+    right: var(--rail-pr);
+  }
+  html[data-duo] [data-slot="sheet-content"][class*="inset-x-0"] {
+    padding-right: 1.25rem;
+  }
+  html[data-duo] [data-slot="dialog-content"],
+  html[data-duo] [data-slot="alert-dialog-content"] {
+    left: calc((100% - var(--rail-pr)) / 2);
+    max-width: calc(100% - var(--rail-pr) - 2rem);
+  }
 }
 
 /* Rail controls: frosted capsules in the app's own palette. */

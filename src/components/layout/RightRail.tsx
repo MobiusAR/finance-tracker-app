@@ -147,7 +147,9 @@ export function RightRail() {
       className={cn(
         'pointer-events-none fixed inset-y-0 z-50 flex w-[var(--rail-col)] flex-col',
         'pt-[var(--rail-top)] pb-[var(--rail-bottom)]',
-        'right-0 in-data-[rail-side=left]:right-auto in-data-[rail-side=left]:left-0'
+        'right-0 in-data-[rail-side=left]:right-auto in-data-[rail-side=left]:left-0',
+        // Strip: sit just beside the status column, not inside it.
+        'strip:right-[var(--sar)] strip:in-data-[rail-side=left]:right-auto strip:in-data-[rail-side=left]:left-[var(--sal)]'
       )}
     >
       <div
